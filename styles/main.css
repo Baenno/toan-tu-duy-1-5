@@ -823,6 +823,7 @@ input[type="range"] {
   height: 100%;
   position: relative;
   cursor: grab;
+  touch-action: none;
 }
 
 .cube-canvas-container.mode-build,
@@ -1412,6 +1413,28 @@ input[type="range"] {
   }
 }
 
+@media (max-width: 1060px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    padding: 10px 14px;
+  }
+  .grade-tabs {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    justify-content: flex-start;
+    scrollbar-width: none;
+  }
+  .grade-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .subbar {
+    padding: 8px 14px;
+    gap: 10px;
+  }
+}
+
 @media (max-width: 860px) {
   .app-shell {
     height: auto;
@@ -1419,6 +1442,7 @@ input[type="range"] {
   }
   .workspace-main {
     overflow: visible;
+    padding: 10px 12px;
   }
   .teaching-grid,
   .cube-lab-grid {
@@ -1427,9 +1451,44 @@ input[type="range"] {
   }
   .stage-card {
     order: -1;
-    min-height: 460px;
+    min-height: 440px;
   }
   .cube-canvas-container {
-    min-height: 420px;
+    min-height: 400px;
+  }
+}
+
+@media (max-width: 600px) {
+  .topbar-brand {
+    flex: 1 1 auto;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .topbar-actions {
+    gap: 6px;
+  }
+  .topbar-actions .btn-sm {
+    padding: 6px 9px;
+    font-size: 0.76rem;
+  }
+  .topbar-actions #sound-label,
+  .topbar-actions #present-label {
+    display: none;
+  }
+  .module-tabs {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .module-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .module-tab {
+    flex-shrink: 0;
+    padding: 6px 10px;
+    font-size: 0.8rem;
   }
 }
