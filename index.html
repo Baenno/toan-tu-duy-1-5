@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Toán Tư Duy 1–5 | Studio Giảng Dạy Tương Tác</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Classroom Bar -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <rect x="3" y="3" width="30" height="30" rx="9" fill="url(#brandGrad)"/>
+            <path d="M18 8L27 13.2V22.8L18 28L9 22.8V13.2L18 8Z" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M18 18L27 13.2M18 18L9 13.2M18 18V28" stroke="white" stroke-width="2" stroke-linecap="round"/>
+            <defs>
+              <linearGradient id="brandGrad" x1="3" y1="3" x2="33" y2="33" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#4F46E5"/>
+                <stop offset="1" stop-color="#0EA5E9"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Toán Tư Duy Studio</div>
+          <div class="brand-sub">Công cụ giảng dạy trực quan Lớp 1 – Lớp 5</div>
+        </div>
+      </div>
+
+      <!-- Grade Selector -->
+      <nav class="grade-tabs" aria-label="Chọn khối lớp">
+        <button class="grade-tab" data-grade="1">Lớp 1</button>
+        <button class="grade-tab" data-grade="2">Lớp 2</button>
+        <button class="grade-tab" data-grade="3">Lớp 3</button>
+        <button class="grade-tab" data-grade="4">Lớp 4</button>
+        <button class="grade-tab" data-grade="5">Lớp 5</button>
+      </nav>
+
+      <!-- Global Utilities -->
+      <div class="topbar-actions">
+        <button id="btn-curriculum" class="btn btn-ghost btn-sm" title="Xem lộ trình các chủ đề Lớp 1–5">
+          <span class="icon">📚</span>
+          <span>Lộ trình</span>
+        </button>
+        <button id="btn-sound" class="btn btn-ghost btn-sm is-active" title="Bật/tắt âm thanh minh họa">
+          <span class="icon" id="sound-icon">🔊</span>
+          <span id="sound-label">Âm thanh</span>
+        </button>
+        <button id="btn-present" class="btn btn-primary-soft btn-sm" title="Mở rộng không gian trình chiếu">
+          <span class="icon">🖥️</span>
+          <span id="present-label">Trình chiếu</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Topic & Sub-module Bar -->
+    <div class="subbar" id="subbar">
+      <div class="topic-pill">
+        <span class="topic-badge" id="current-grade-badge">Lớp 1–5</span>
+        <span class="topic-name" id="current-topic-name">Các bài toán đếm cơ bản</span>
+      </div>
+
+      <div class="module-tabs" role="tablist" aria-label="Các phần trong chủ đề">
+        <button class="module-tab is-active" data-module="segments" role="tab">
+          <span class="m-icon">📏</span>
+          <span>Đếm đoạn thẳng</span>
+        </button>
+        <button class="module-tab" data-module="triangles" role="tab">
+          <span class="m-icon">📐</span>
+          <span>Đếm tam giác</span>
+        </button>
+        <button class="module-tab" data-module="squares" role="tab">
+          <span class="m-icon">🟦</span>
+          <span>Đếm hình vuông</span>
+        </button>
+        <button class="module-tab" data-module="rectangles" role="tab">
+          <span class="m-icon">▭</span>
+          <span>Đếm hình chữ nhật</span>
+        </button>
+        <button class="module-tab" data-module="cubes" role="tab">
+          <span class="m-icon">🧊</span>
+          <span>Đếm hình lập phương</span>
+          <span class="badge-3d">3D</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Teaching Workspace -->
+    <main id="workspace-main" class="workspace-main">
+      <!-- Dynamic module content injected here -->
+    </main>
+
+    <!-- Curriculum Roadmap Drawer / Modal -->
+    <div id="curriculum-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="curriculum-modal-title">
+      <div class="modal-card modal-lg">
+        <div class="modal-header">
+          <div>
+            <h2 id="curriculum-modal-title">Lộ trình Giảng dạy Toán Tư Duy (Lớp 1 – Lớp 5)</h2>
+            <p class="modal-sub">Các chủ đề sẽ được cập nhật dần theo từng khối lớp. Hiện tại chủ đề <strong>Các bài toán đếm cơ bản</strong> đã sẵn sàng giảng dạy.</p>
+          </div>
+          <button class="btn-icon-close" id="close-curriculum-modal" aria-label="Đóng">✕</button>
+        </div>
+        <div id="curriculum-modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
