@@ -56,6 +56,22 @@ class SoundEngine {
     setTimeout(() => this._tone(659.25, 0.09, 'triangle', 0.09), 75);
     setTimeout(() => this._tone(783.99, 0.16, 'triangle', 0.1), 150);
   }
+
+  playDiceBounce(intensity = 1) {
+    const g = Math.min(0.11, Math.max(0.02, 0.07 * intensity));
+    const f = 180 + Math.random() * 140;
+    this._tone(f, 0.045, 'triangle', g, 95);
+  }
+
+  playCoinFlip() {
+    this._tone(1180, 0.14, 'sine', 0.07, 1520);
+    setTimeout(() => this._tone(1760, 0.11, 'sine', 0.05, 1480), 45);
+  }
+
+  playCoinLand(intensity = 1) {
+    const g = Math.min(0.1, Math.max(0.02, 0.06 * intensity));
+    this._tone(1320 + Math.random() * 220, 0.06, 'sine', g, 980);
+  }
 }
 
 export const soundEngine = new SoundEngine();

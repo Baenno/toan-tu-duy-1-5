@@ -151,6 +151,16 @@ export const CURRICULUM = {
           },
         },
         {
+          id: 'g5-probability',
+          title: 'Tung xúc xắc & đồng xu 3D',
+          status: 'ready',
+          description: 'Mô phỏng tung xúc xắc, đồng xu 3D trực quan và bảng ghi nhận tỉ số kết quả so với tổng số lần tung.',
+          subModules: [
+            { id: 'dice', label: 'Tung xúc xắc 3D', icon: '🎲', badge: '3D' },
+            { id: 'coin', label: 'Tung đồng xu 3D', icon: '🪙', badge: '3D' },
+          ],
+        },
+        {
           id: 'g5-painted-cube',
           title: 'Sơn mặt hình lập phương & thể tích',
           status: 'soon',

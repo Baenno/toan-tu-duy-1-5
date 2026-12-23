@@ -841,8 +841,10 @@ input[type="range"] {
   position: absolute;
   top: 12px;
   left: 12px;
+  max-width: calc(100% - 295px);
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
   pointer-events: none;
   z-index: 10;
@@ -1490,5 +1492,294 @@ input[type="range"] {
     flex-shrink: 0;
     padding: 6px 10px;
     font-size: 0.8rem;
+  }
+}
+
+/* ==================== TOPIC SWITCHER ==================== */
+.topic-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.topic-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.topic-switch-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.topic-switch-btn.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+
+/* ==================== PROBABILITY 3D LAB (GRADE 5) ==================== */
+.prob-lab-grid {
+  display: grid;
+  grid-template-columns: 1fr 440px;
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+}
+
+.segmented-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-subtle);
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.prob-table-wrap {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.prob-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.prob-table th {
+  background: var(--bg-subtle);
+  color: var(--ink-2);
+  font-weight: 700;
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.75rem;
+}
+
+.prob-table th.num-col,
+.prob-table td.num-col {
+  text-align: right;
+}
+
+.prob-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.prob-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.prob-table tbody tr.is-last-hit {
+  background: #eef2ff;
+}
+
+.outcome-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.mini-die-svg {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.outcome-pill-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 0.78rem;
+}
+
+.coin-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 0.74rem;
+}
+
+.coin-chip.is-heads {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+}
+
+.coin-chip.is-tails {
+  background: #e2e8f0;
+  color: #1e293b;
+  border: 1px solid #94a3b8;
+}
+
+.coin-chip.is-mixed {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #38bdf8;
+}
+
+.count-pill {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  color: var(--ink);
+  background: var(--bg-subtle);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+}
+
+.ratio-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 105px;
+}
+
+.ratio-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+}
+
+.ratio-frac {
+  font-weight: 800;
+  color: var(--primary);
+  font-size: 0.78rem;
+}
+
+.ratio-pct {
+  font-size: 0.73rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.ratio-bar {
+  width: 100%;
+  height: 6px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.ratio-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.22s ease;
+}
+
+.theory-col {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.theory-col span {
+  display: block;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.theory-col small {
+  font-size: 0.68rem;
+}
+
+.prob-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.prob-history-empty {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  text-align: center;
+  padding: 12px 8px;
+  background: var(--bg-app);
+  border-radius: 10px;
+}
+
+.prob-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  font-size: 0.77rem;
+}
+
+.prob-history-row.is-newest {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.hist-no {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  color: var(--ink-muted);
+  min-width: 30px;
+}
+
+.hist-val {
+  flex: 1;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.hist-ratio {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--primary);
+  font-size: 0.74rem;
+}
+
+@media (max-width: 1120px) {
+  .prob-lab-grid {
+    grid-template-columns: 1fr 370px;
+  }
+}
+
+@media (max-width: 860px) {
+  .prob-lab-grid {
+    grid-template-columns: 1fr;
+    height: auto;
   }
 }

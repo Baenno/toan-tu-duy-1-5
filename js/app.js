@@ -1,40 +1,80 @@
 import { CURRICULUM, getGradeConfig } from './data/curriculum.js';
 import { mountCounting2D } from './modules/counting-2d.js';
 import { mountCountingCubes3D } from './modules/counting-cubes-3d.js';
+import { mountProbability3D } from './modules/probability-3d.js';
 import { soundEngine } from './utils/audio.js';
 
-const VALID_MODULES = new Set(['segments', 'triangles', 'squares', 'rectangles', 'cubes']);
+const COUNTING_SUBMODULES = [
+  { id: 'segments', label: 'Đếm đoạn thẳng', icon: '📏' },
+  { id: 'triangles', label: 'Đếm tam giác', icon: '📐' },
+  { id: 'squares', label: 'Đếm hình vuông', icon: '🟦' },
+  { id: 'rectangles', label: 'Đếm hình chữ nhật', icon: '▭' },
+  { id: 'cubes', label: 'Đếm hình lập phương', icon: '🧊', badge: '3D' },
+];
+
 const MODULE_TITLES = {
   segments: 'Đếm đoạn thẳng',
   triangles: 'Đếm tam giác',
   squares: 'Đếm hình vuông',
   rectangles: 'Đếm hình chữ nhật',
   cubes: 'Đếm hình lập phương 3D',
+  dice: 'Tung xúc xắc 3D',
+  coin: 'Tung đồng xu 3D',
 };
+
+function getSubModulesForTopic(topic) {
+  if (topic?.subModules?.length) return topic.subModules;
+  return COUNTING_SUBMODULES;
+}
 
 function readInitialStateFromUrl() {
   let grade = 1;
+  let topicId = 'counting-basic';
   let module = 'segments';
   try {
     const search = new URLSearchParams(window.location.search);
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const rawGrade = Number(search.get('grade') || search.get('lop') || hash.get('grade'));
+    const rawTopic = search.get('topic') || hash.get('topic');
     const rawModule = search.get('module') || search.get('bai') || hash.get('module');
+
     if (Number.isInteger(rawGrade) && rawGrade >= 1 && rawGrade <= 5) {
       grade = rawGrade;
     }
-    if (rawModule && VALID_MODULES.has(rawModule)) {
+
+    const gradeCfg = getGradeConfig(grade);
+    const readyTopics = gradeCfg.topics.filter((t) => t.status === 'ready');
+
+    if (rawTopic && readyTopics.some((t) => t.id === rawTopic)) {
+      topicId = rawTopic;
+    } else if (rawModule === 'dice' || rawModule === 'coin') {
+      const probTopic = readyTopics.find((t) => t.id === 'g5-probability');
+      if (probTopic) topicId = probTopic.id;
+    } else if (!readyTopics.some((t) => t.id === topicId)) {
+      topicId = readyTopics[0]?.id || 'counting-basic';
+    }
+
+    const activeTopic = readyTopics.find((t) => t.id === topicId) || readyTopics[0];
+    const validSubs = getSubModulesForTopic(activeTopic);
+    if (rawModule && validSubs.some((m) => m.id === rawModule)) {
       module = rawModule;
+    } else {
+      module = validSubs[0].id;
     }
   } catch {
     // Ignore malformed URL params in restricted environments
   }
-  return { grade, module, presentation: false };
+  return { grade, topicId, module, presentation: false };
 }
 
 const appState = readInitialStateFromUrl();
-
 let currentController = null;
+
+const workspaceMain = document.getElementById('workspace-main');
+const gradeTabs = document.querySelectorAll('.grade-tab');
+const moduleTabsEl = document.getElementById('module-tabs');
+const topicSwitcherEl = document.getElementById('topic-switcher');
+const currentGradeBadge = document.getElementById('current-grade-badge');
 
 function syncUrlAndTitle() {
   const gradeCfg = getGradeConfig(appState.grade);
@@ -43,18 +83,13 @@ function syncUrlAndTitle() {
   try {
     const url = new URL(window.location.href);
     url.searchParams.set('grade', String(appState.grade));
+    url.searchParams.set('topic', appState.topicId);
     url.searchParams.set('module', appState.module);
     window.history.replaceState(null, '', url.toString());
   } catch {
-    // Ignore if history API is unavailable (e.g. file:// or sandboxed iframe)
+    // Ignore if history API is unavailable
   }
 }
-
-const workspaceMain = document.getElementById('workspace-main');
-const gradeTabs = document.querySelectorAll('.grade-tab');
-const moduleTabs = document.querySelectorAll('.module-tab');
-const currentGradeBadge = document.getElementById('current-grade-badge');
-const currentTopicName = document.getElementById('current-topic-name');
 
 function showToast(message, type = 'info') {
   const container = document.getElementById('toast-container');
@@ -69,6 +104,64 @@ function showToast(message, type = 'info') {
   }, 2600);
 }
 
+function renderTopicAndModuleTabs(gradeCfg, activeTopic) {
+  const readyTopics = gradeCfg.topics.filter((t) => t.status === 'ready');
+
+  if (readyTopics.length <= 1) {
+    topicSwitcherEl.innerHTML = `<span class="topic-name" id="current-topic-name">${activeTopic.title}</span>`;
+  } else {
+    topicSwitcherEl.innerHTML = readyTopics
+      .map(
+        (t) => `
+        <button class="topic-switch-btn ${t.id === activeTopic.id ? 'is-active' : ''}" data-topic-id="${t.id}">
+          <span>${t.id === 'g5-probability' ? '🎲' : '📐'}</span>
+          <span>${t.title}</span>
+        </button>
+      `
+      )
+      .join('');
+
+    topicSwitcherEl.querySelectorAll('[data-topic-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTopicId = btn.dataset.topicId;
+        if (nextTopicId === appState.topicId) return;
+        appState.topicId = nextTopicId;
+        const nextTopic = readyTopics.find((t) => t.id === nextTopicId) || readyTopics[0];
+        appState.module = getSubModulesForTopic(nextTopic)[0].id;
+        soundEngine.playPop();
+        mountCurrentModule();
+      });
+    });
+  }
+
+  const subModules = getSubModulesForTopic(activeTopic);
+  if (!subModules.some((m) => m.id === appState.module)) {
+    appState.module = subModules[0].id;
+  }
+
+  moduleTabsEl.innerHTML = subModules
+    .map(
+      (m) => `
+      <button class="module-tab ${m.id === appState.module ? 'is-active' : ''}" data-module="${m.id}" role="tab">
+        <span class="m-icon">${m.icon}</span>
+        <span>${m.label}</span>
+        ${m.badge ? `<span class="badge-3d">${m.badge}</span>` : ''}
+      </button>
+    `
+    )
+    .join('');
+
+  moduleTabsEl.querySelectorAll('.module-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mod = btn.dataset.module;
+      if (mod === appState.module) return;
+      appState.module = mod;
+      soundEngine.playPop();
+      mountCurrentModule();
+    });
+  });
+}
+
 function mountCurrentModule() {
   if (currentController && typeof currentController.destroy === 'function') {
     currentController.destroy();
@@ -76,29 +169,35 @@ function mountCurrentModule() {
   }
 
   const gradeCfg = getGradeConfig(appState.grade);
-  const countingTopic = gradeCfg.topics.find((t) => t.id === 'counting-basic');
-
-  syncUrlAndTitle();
+  const readyTopics = gradeCfg.topics.filter((t) => t.status === 'ready');
+  let activeTopic = readyTopics.find((t) => t.id === appState.topicId);
+  if (!activeTopic) {
+    activeTopic = readyTopics[0];
+    appState.topicId = activeTopic.id;
+  }
 
   currentGradeBadge.textContent = gradeCfg.label;
-  currentTopicName.textContent = countingTopic ? countingTopic.title : 'Các bài toán đếm cơ bản';
-
   gradeTabs.forEach((btn) => {
     btn.classList.toggle('is-active', Number(btn.dataset.grade) === appState.grade);
   });
-  moduleTabs.forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.module === appState.module);
-  });
 
-  if (appState.module === 'cubes') {
+  renderTopicAndModuleTabs(gradeCfg, activeTopic);
+  syncUrlAndTitle();
+
+  if (appState.topicId === 'g5-probability') {
+    currentController = mountProbability3D(workspaceMain, {
+      moduleType: appState.module,
+      showToast,
+    });
+  } else if (appState.module === 'cubes') {
     currentController = mountCountingCubes3D(workspaceMain, {
-      gradeConfig: countingTopic,
+      gradeConfig: activeTopic,
       showToast,
     });
   } else {
     currentController = mountCounting2D(workspaceMain, {
       moduleType: appState.module,
-      gradeConfig: countingTopic,
+      gradeConfig: activeTopic,
       showToast,
     });
   }
@@ -110,19 +209,14 @@ gradeTabs.forEach((btn) => {
     const g = Number(btn.dataset.grade);
     if (g === appState.grade) return;
     appState.grade = g;
+    const gradeCfg = getGradeConfig(g);
+    const readyTopics = gradeCfg.topics.filter((t) => t.status === 'ready');
+    if (!readyTopics.some((t) => t.id === appState.topicId)) {
+      appState.topicId = readyTopics[0].id;
+      appState.module = getSubModulesForTopic(readyTopics[0])[0].id;
+    }
     soundEngine.playPop();
-    showToast(`Đã chuyển sang chương trình ${getGradeConfig(g).label}`, 'info');
-    mountCurrentModule();
-  });
-});
-
-// Sub-module switching
-moduleTabs.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const mod = btn.dataset.module;
-    if (mod === appState.module) return;
-    appState.module = mod;
-    soundEngine.playPop();
+    showToast(`Đã chuyển sang chương trình ${gradeCfg.label}`, 'info');
     mountCurrentModule();
   });
 });
@@ -240,7 +334,7 @@ function openCurriculumModal() {
               .map(
                 (t) => `
                 <div class="roadmap-topic ${t.status === 'ready' ? 'is-ready' : ''}" ${
-                  t.status === 'ready' ? `data-jump-grade="${g.grade}"` : ''
+                  t.status === 'ready' ? `data-jump-grade="${g.grade}" data-jump-topic="${t.id}"` : ''
                 }>
                   <div class="roadmap-topic-title">
                     <span>${t.title}</span>
@@ -263,6 +357,10 @@ function openCurriculumModal() {
   modalBody.querySelectorAll('[data-jump-grade]').forEach((el) => {
     el.addEventListener('click', () => {
       appState.grade = Number(el.dataset.jumpGrade);
+      appState.topicId = el.dataset.jumpTopic || 'counting-basic';
+      const gradeCfg = getGradeConfig(appState.grade);
+      const t = gradeCfg.topics.find((x) => x.id === appState.topicId);
+      appState.module = getSubModulesForTopic(t)[0].id;
       modal.classList.add('hidden');
       mountCurrentModule();
     });
