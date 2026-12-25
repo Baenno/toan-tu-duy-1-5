@@ -2182,6 +2182,36 @@ input[type="range"] {
   background: linear-gradient(135deg, #e11d48 0%, #f43f5e 100%);
 }
 
+.fish-game-shell.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 90;
+  background: linear-gradient(180deg, #eff6ff 0%, #f4f7fb 100%);
+  padding: 10px 14px;
+  gap: 10px;
+}
+
+.fish-game-shell.is-fullscreen .fish-toolbar {
+  padding: 7px 14px;
+}
+
+.fish-game-shell.is-fullscreen .fish-board {
+  grid-template-columns: 215px 1fr;
+  gap: 12px;
+}
+
+.fish-game-shell.is-fullscreen .mult-row {
+  font-size: 1.12rem;
+  padding: 6px 10px;
+}
+
+.fish-game-shell.is-fullscreen .pond-stage {
+  border-color: #93c5fd;
+  box-shadow: var(--shadow-lg);
+}
+
 @media (max-width: 900px) {
   .fish-board {
     grid-template-columns: 1fr;

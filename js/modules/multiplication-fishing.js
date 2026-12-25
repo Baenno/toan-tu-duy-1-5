@@ -48,6 +48,7 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
     table: Math.min(9, Math.max(2, initialTable)),
     started: false,
     slowSwim: false,
+    isFullscreen: false,
     activeBoatId: null,
     caughtIds: new Set(),
     score: 0,
@@ -157,7 +158,7 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
     const activeBoat = state.boats.find((b) => b.id === state.activeBoatId) || null;
 
     container.innerHTML = `
-      <div class="fish-game-shell">
+      <div class="fish-game-shell ${state.isFullscreen ? 'is-fullscreen' : ''}">
         <!-- Toolbar -->
         <div class="fish-toolbar">
           <div class="fish-toolbar-left">
@@ -191,6 +192,9 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
               <span>Cá bơi chậm</span>
             </label>
             <button class="btn btn-xs btn-outline" id="btn-fish-replay">🔄 Chơi lại</button>
+            <button class="btn btn-xs ${state.isFullscreen ? 'btn-rose-soft' : 'btn-primary'}" id="btn-fish-fullscreen" title="Phóng to toàn màn hình (nhấn Esc để thoát)">
+              ${state.isFullscreen ? '✕ Thoát full' : '⛶ Full màn hình'}
+            </button>
           </div>
         </div>
 
@@ -812,12 +816,53 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
 
   rafId = requestAnimationFrame(animate);
 
+  function syncFullscreenUI() {
+    const shell = container.querySelector('.fish-game-shell');
+    const btn = container.querySelector('#btn-fish-fullscreen');
+    if (shell) shell.classList.toggle('is-fullscreen', state.isFullscreen);
+    if (btn) {
+      btn.className = `btn btn-xs ${state.isFullscreen ? 'btn-rose-soft' : 'btn-primary'}`;
+      btn.textContent = state.isFullscreen ? '✕ Thoát full' : '⛶ Full màn hình';
+    }
+  }
+
+  function toggleFullscreen(forceValue = null) {
+    const next = forceValue !== null ? forceValue : !state.isFullscreen;
+    if (next === state.isFullscreen) return;
+    state.isFullscreen = next;
+    syncFullscreenUI();
+    soundEngine.playPop();
+
+    if (state.isFullscreen) {
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } else if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  const onFullscreenChange = () => {
+    if (!document.fullscreenElement && state.isFullscreen) {
+      state.isFullscreen = false;
+      syncFullscreenUI();
+    }
+  };
+  const onEscKeyDown = (e) => {
+    if (e.key === 'Escape' && state.isFullscreen && !document.fullscreenElement) {
+      toggleFullscreen(false);
+    }
+  };
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+  window.addEventListener('keydown', onEscKeyDown);
+
   // ---------------------------------------------------------------------------
   // EVENTS
   // ---------------------------------------------------------------------------
   function bindEvents() {
     container.querySelector('#btn-fish-start')?.addEventListener('click', startGame);
     container.querySelector('#btn-overlay-start')?.addEventListener('click', startGame);
+    container.querySelector('#btn-fish-fullscreen')?.addEventListener('click', () => toggleFullscreen());
 
     container.querySelector('#chk-slow-swim')?.addEventListener('change', (e) => {
       state.slowSwim = e.target.checked;
@@ -857,6 +902,11 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
   return {
     destroy() {
       if (rafId) cancelAnimationFrame(rafId);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      window.removeEventListener('keydown', onEscKeyDown);
+      if (state.isFullscreen && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
     },
   };
 }
