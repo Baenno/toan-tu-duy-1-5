@@ -65,7 +65,7 @@ export const CURRICULUM = {
           title: 'Trò chơi câu cá bảng nhân',
           status: 'ready',
           defaultModule: 'mult-3',
-          description: 'Kéo số đúng vào ô tròn của chú cá nối với phép nhân để kéo cá lên và điền bảng nhân 2–9.',
+          description: 'Bấm bắt đầu để ngư dân chọn ngẫu nhiên thuyền phép nhân, học sinh chọn chú cá mang đáp số đang bơi để quăng cần câu cá lên.',
           subModules: MULT_SUBMODULES,
         },
         {

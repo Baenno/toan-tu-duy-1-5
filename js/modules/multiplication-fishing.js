@@ -2,44 +2,22 @@ import { soundEngine } from '../utils/audio.js';
 
 const MULTIPLIERS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-// Boat coordinates (x, y) in 860x560 pond viewBox, arranged in 3 rows like the classic worksheet
+// 9 Boats with fishermen arranged cleanly in 3 staggered rows on the water surface
 const BOAT_SLOTS = [
-  { x: 142, y: 100 },
-  { x: 332, y: 106 },
-  { x: 525, y: 98 },
-  { x: 716, y: 102 },
-  { x: 152, y: 204 },
-  { x: 400, y: 214 },
-  { x: 602, y: 192 },
-  { x: 190, y: 292 },
-  { x: 726, y: 274 },
+  { x: 118, y: 102 },
+  { x: 318, y: 108 },
+  { x: 525, y: 100 },
+  { x: 730, y: 106 },
+  { x: 175, y: 198 },
+  { x: 420, y: 206 },
+  { x: 642, y: 194 },
+  { x: 255, y: 282 },
+  { x: 590, y: 280 },
 ];
 
-// Fish coordinates (x, y) underwater in 860x560 pond viewBox
-const FISH_SLOTS = [
-  { x: 108, y: 446 },
-  { x: 215, y: 500 },
-  { x: 295, y: 404 },
-  { x: 382, y: 472 },
-  { x: 536, y: 502 },
-  { x: 558, y: 396 },
-  { x: 668, y: 452 },
-  { x: 765, y: 504 },
-  { x: 765, y: 378 },
-];
-
-// Hanging number token positions suspended along the sky/sides around the pond
-const HANGING_SLOTS = [
-  { x: 44, y: 38, stringTopY: 0 },
-  { x: 234, y: 32, stringTopY: 0 },
-  { x: 428, y: 32, stringTopY: 0 },
-  { x: 622, y: 32, stringTopY: 0 },
-  { x: 816, y: 38, stringTopY: 0 },
-  { x: 44, y: 142, stringTopY: 0 },
-  { x: 44, y: 248, stringTopY: 0 },
-  { x: 816, y: 158, stringTopY: 0 },
-  { x: 816, y: 274, stringTopY: 0 },
-];
+const WATER_TOP_Y = 330;
+const POND_W = 860;
+const POND_H = 560;
 
 function shuffleArray(arr) {
   const copy = [...arr];
@@ -50,106 +28,165 @@ function shuffleArray(arr) {
   return copy;
 }
 
-function buildLinePath(rodX, rodY, hookX, hookY, index, tangled) {
-  if (!tangled) {
-    const midY = (rodY + hookY) / 2;
-    return `M ${rodX} ${rodY} C ${rodX} ${midY}, ${hookX} ${midY}, ${hookX} ${hookY}`;
-  }
-  // Smooth organic fishing-line curves that cross cleanly like the worksheet
-  const dx = hookX - rodX;
-  const dy = hookY - rodY;
-  const sway = (index % 2 === 0 ? 1 : -1) * (42 + (index % 3) * 26);
-  const c1x = rodX + dx * 0.22 + sway;
-  const c1y = rodY + dy * 0.42;
-  const c2x = hookX - dx * 0.18 - sway * 0.75;
-  const c2y = rodY + dy * 0.72;
-  return `M ${rodX} ${rodY} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${hookX} ${hookY}`;
-}
-
 export function mountMultiplicationFishing(container, { moduleType, onSwitchModule, showToast }) {
   const initialTable = Number(String(moduleType || '').replace('mult-', '')) || 3;
 
   const state = {
     table: Math.min(9, Math.max(2, initialTable)),
-    tangledLines: true,
-    highlightHint: true,
-    caughtIds: new Set(), // multipliers already caught
+    started: false,
+    slowSwim: false,
+    activeBoatId: null, // multiplier of currently selected target boat
+    caughtIds: new Set(),
+    score: 0,
+    streak: 0,
     attempts: 0,
-    wrongAttempts: 0,
-    selectedTokenId: null, // tap-to-place fallback
-    hoveredPairId: null,
-    dragging: null, // { id, value, startClientX, startClientY, dx, dy, overFishId }
     justCaughtId: null,
-    pairs: [],
-    tokens: [],
-    confetti: [],
+    // Casting / reeling animation state:
+    // null | { phase: 'cast'|'reel'|'miss', boatPair, fish, startTime, duration, missTargetX, missTargetY }
+    castAnim: null,
+    splashes: [], // { x, y, startTime, color }
+    boats: [], // { id, mult, answer, x, y, bobPhase }
+    fishes: [], // { id, mult, value, x, y, vx, vy, dir, phase, caught, caughtX, caughtY }
   };
 
+  let rafId = null;
+  let lastFrameTime = performance.now();
+  let nextTurnTimer = null;
+
   function setupRound() {
+    if (nextTurnTimer) {
+      clearTimeout(nextTurnTimer);
+      nextTurnTimer = null;
+    }
+    state.started = false;
+    state.activeBoatId = null;
     state.caughtIds.clear();
+    state.score = 0;
+    state.streak = 0;
     state.attempts = 0;
-    state.wrongAttempts = 0;
-    state.selectedTokenId = null;
-    state.hoveredPairId = null;
-    state.dragging = null;
     state.justCaughtId = null;
+    state.castAnim = null;
+    state.splashes = [];
 
     const shuffledMults = shuffleArray(MULTIPLIERS);
-    const shuffledFishSlots = shuffleArray(FISH_SLOTS);
-    const shuffledTokenMults = shuffleArray(MULTIPLIERS);
-
-    state.pairs = shuffledMults.map((m, idx) => ({
+    state.boats = shuffledMults.map((m, idx) => ({
       id: m,
       mult: m,
       answer: state.table * m,
-      boat: { ...BOAT_SLOTS[idx] },
-      fish: { ...shuffledFishSlots[idx] },
-      curveSeed: idx,
+      x: BOAT_SLOTS[idx].x,
+      y: BOAT_SLOTS[idx].y,
+      bobPhase: idx * 0.85,
     }));
 
-    state.tokens = shuffledTokenMults.map((m, idx) => ({
-      id: `tok-${m}`,
-      mult: m,
-      value: state.table * m,
-      slot: { ...HANGING_SLOTS[idx] },
-    }));
+    const fishMults = shuffleArray(MULTIPLIERS);
+    state.fishes = fishMults.map((m, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const x = 135 + col * 265 + (Math.random() - 0.5) * 90;
+      const y = 376 + row * 62 + (Math.random() - 0.5) * 20;
+      const dir = Math.random() > 0.5 ? 1 : -1;
+      const speed = 34 + Math.random() * 26;
+      return {
+        id: m,
+        mult: m,
+        value: state.table * m,
+        x,
+        y,
+        vx: dir * speed,
+        vy: (Math.random() - 0.5) * 16,
+        dir,
+        phase: idx * 1.1,
+        caught: false,
+        caughtX: 0,
+        caughtY: 0,
+        boostUntil: 0,
+      };
+    });
+  }
+
+  function pickRandomUncaughtBoat() {
+    const remaining = state.boats.filter((b) => !state.caughtIds.has(b.id));
+    if (!remaining.length) {
+      state.activeBoatId = null;
+      return null;
+    }
+    const chosen = remaining[Math.floor(Math.random() * remaining.length)];
+    state.activeBoatId = chosen.id;
+    return chosen;
+  }
+
+  function startGame() {
+    if (state.caughtIds.size === MULTIPLIERS.length) {
+      setupRound();
+    }
+    state.started = true;
+    const chosen = pickRandomUncaughtBoat();
+    soundEngine.playStep();
+    render();
+    if (chosen) {
+      showToast(`🎯 Thuyền ${state.table} × ${chosen.mult} đang chờ! Hãy chọn chú cá mang đáp số đúng!`, 'info');
+    }
   }
 
   setupRound();
 
+  function getRodTip(boat) {
+    return {
+      x: boat.x - 62,
+      y: boat.y - 38,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // RENDERING
+  // ---------------------------------------------------------------------------
   function render() {
     const total = MULTIPLIERS.length;
     const caughtCount = state.caughtIds.size;
     const allDone = caughtCount === total;
+    const activeBoat = state.boats.find((b) => b.id === state.activeBoatId) || null;
 
     container.innerHTML = `
       <div class="fish-game-shell">
         <!-- Toolbar -->
         <div class="fish-toolbar">
           <div class="fish-toolbar-left">
-            <span class="fish-title-badge">🎣 Trò chơi Câu Cá Bảng Nhân ${state.table}</span>
-            <span class="fish-instruction">Kéo các con số treo lơ lửng thả vào <strong>ô tròn trên thân con cá</strong> nối với phép nhân đúng!</span>
+            <span class="fish-title-badge">🎣 Câu Cá Bảng Nhân ${state.table}</span>
+            ${
+              !state.started
+                ? `<button class="btn btn-sm btn-emerald pulse-cta" id="btn-fish-start">🎮 Bắt đầu chơi</button>`
+                : `<button class="btn btn-sm btn-primary-soft" id="btn-fish-start" title="Đổi ngẫu nhiên sang thuyền khác">🎲 Đổi thuyền</button>`
+            }
+            <span class="fish-instruction" id="fish-prompt-text">
+              ${
+                allDone
+                  ? `🏆 Hoàn thành xuất sắc bảng nhân ${state.table}!`
+                  : state.started && activeBoat
+                    ? `Tìm chú cá có kết quả của <strong style="color:var(--primary); font-size:0.95rem;">${state.table} × ${activeBoat.mult} = ?</strong>`
+                    : 'Bấm <strong>Bắt đầu chơi</strong> để hệ thống chọn ngẫu nhiên 1 chiếc thuyền!'
+              }
+            </span>
           </div>
           <div class="fish-toolbar-right">
+            <div class="fish-stat-pill is-score">
+              <span>⭐ Điểm:</span>
+              <strong id="fish-score-val">${state.score}</strong>
+            </div>
             <div class="fish-stat-pill">
               <span>🐟 Đã câu:</span>
               <strong>${caughtCount}/${total}</strong>
             </div>
             <label class="fish-toggle">
-              <input type="checkbox" id="chk-tangled" ${state.tangledLines ? 'checked' : ''} />
-              <span>Dây câu đan xen</span>
+              <input type="checkbox" id="chk-slow-swim" ${state.slowSwim ? 'checked' : ''} />
+              <span>Cá bơi chậm</span>
             </label>
-            <label class="fish-toggle">
-              <input type="checkbox" id="chk-line-hint" ${state.highlightHint ? 'checked' : ''} />
-              <span>Sáng dây khi rê chuột</span>
-            </label>
-            <button class="btn btn-xs btn-primary-soft" id="btn-fish-replay">🔄 Chơi lại</button>
+            <button class="btn btn-xs btn-outline" id="btn-fish-replay">🔄 Chơi lại</button>
           </div>
         </div>
 
-        <!-- Main Game Board (Left Table + Right Pond) -->
+        <!-- Main Game Board -->
         <div class="fish-board">
-          <!-- Left Multiplication Table Card (mirrors the worksheet) -->
+          <!-- Left Multiplication Table Card -->
           <aside class="mult-card">
             <div class="mult-ribbon">
               <span class="mult-leaf" aria-hidden="true"></span>
@@ -159,9 +196,10 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
               ${MULTIPLIERS.map((m) => {
                 const isCaught = state.caughtIds.has(m);
                 const isJust = state.justCaughtId === m;
+                const isActive = state.started && state.activeBoatId === m && !isCaught;
                 const ans = state.table * m;
                 return `
-                  <div class="mult-row ${isCaught ? 'is-solved' : ''} ${isJust ? 'is-flash' : ''}" data-row-mult="${m}">
+                  <div class="mult-row ${isCaught ? 'is-solved' : ''} ${isJust ? 'is-flash' : ''} ${isActive ? 'is-target-row' : ''}" data-row-mult="${m}">
                     <span class="mult-expr">${state.table} × ${m} =</span>
                     <span class="mult-ans ${isCaught ? 'is-visible' : ''}">${isCaught ? ans : '?'}</span>
                   </div>
@@ -172,27 +210,27 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
               ${
                 allDone
                   ? `<div class="mult-complete-box">
-                      <div>🏆 Hoàn thành bảng nhân ${state.table}!</div>
+                      <div>🏆 Hoàn thành bảng nhân ${state.table}! (${state.score} điểm)</div>
                       <button class="btn btn-xs btn-emerald" id="btn-next-table" style="margin-top:6px; width:100%;">
                         ${state.table < 9 ? `Sang bảng nhân ${state.table + 1} ▶` : '🔄 Chơi lại bảng nhân 9'}
                       </button>
                     </div>`
-                  : `<span>Mỗi khi câu được 1 chú cá, kết quả sẽ tự hiện trên bảng này.</span>`
+                  : `<span>Chọn đúng chú cá đang bơi để ngư dân quăng cần câu kéo cá lên!</span>`
               }
             </div>
           </aside>
 
           <!-- Right Interactive Pond SVG -->
           <div class="pond-stage" id="pond-stage">
-            <svg id="pond-svg" class="pond-svg" viewBox="0 0 860 560" preserveAspectRatio="xMidYMid meet">
+            <svg id="pond-svg" class="pond-svg" viewBox="0 0 ${POND_W} ${POND_H}" preserveAspectRatio="xMidYMid meet">
               <defs>
                 <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#F0F9FF"/>
+                  <stop offset="0%" stop-color="#E0F2FE"/>
                   <stop offset="100%" stop-color="#FFFFFF"/>
                 </linearGradient>
                 <linearGradient id="waterGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#DFF4FF"/>
-                  <stop offset="100%" stop-color="#BAE6FD"/>
+                  <stop offset="0%" stop-color="#D8F3FF"/>
+                  <stop offset="100%" stop-color="#93D8FA"/>
                 </linearGradient>
                 <linearGradient id="fishBodyBlue" x1="0" y1="0" x2="1" y2="1">
                   <stop offset="0%" stop-color="#38BDF8"/>
@@ -205,48 +243,80 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
                 <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
                   <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.16"/>
                 </filter>
+                <filter id="activeBoatGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#F59E0B" flood-opacity="0.9"/>
+                </filter>
               </defs>
 
-              <!-- Sky & Pond Backdrop -->
-              <rect x="0" y="0" width="860" height="325" fill="url(#skyGrad)"/>
-              <path d="M 0 322 Q 55 313 110 322 T 220 322 T 330 322 T 440 322 T 550 322 T 660 322 T 770 322 T 860 322 L 860 560 L 0 560 Z" fill="url(#waterGrad)"/>
-              <path d="M 0 322 Q 55 313 110 322 T 220 322 T 330 322 T 440 322 T 550 322 T 660 322 T 770 322 T 860 322" fill="none" stroke="#7DD3FC" stroke-width="2.5"/>
+              <!-- Sky & Water -->
+              <rect x="0" y="0" width="${POND_W}" height="332" fill="url(#skyGrad)"/>
+              <path d="M 0 330 Q 55 321 110 330 T 220 330 T 330 330 T 440 330 T 550 330 T 660 330 T 770 330 T ${POND_W} 330 L ${POND_W} ${POND_H} L 0 ${POND_H} Z" fill="url(#waterGrad)"/>
+              <path d="M 0 330 Q 55 321 110 330 T 220 330 T 330 330 T 440 330 T 550 330 T 660 330 T 770 330 T ${POND_W} 330" fill="none" stroke="#38BDF8" stroke-width="2.5"/>
 
-              <!-- Subtle Underwater Bubbles -->
-              <g fill="rgba(255,255,255,0.55)">
-                <circle cx="155" cy="405" r="5"/>
-                <circle cx="165" cy="385" r="3"/>
-                <circle cx="445" cy="435" r="6"/>
-                <circle cx="458" cy="410" r="3.5"/>
-                <circle cx="695" cy="395" r="4.5"/>
-                <circle cx="315" cy="520" r="4"/>
+              <!-- Underwater Bubbles & Seaweed -->
+              <g fill="rgba(255,255,255,0.5)">
+                <circle cx="135" cy="410" r="5"/>
+                <circle cx="145" cy="390" r="3"/>
+                <circle cx="430" cy="442" r="6"/>
+                <circle cx="445" cy="415" r="3.5"/>
+                <circle cx="715" cy="402" r="4.5"/>
+                <circle cx="315" cy="524" r="4"/>
+              </g>
+              <g stroke="#0D9488" stroke-width="4" stroke-linecap="round" fill="none" opacity="0.28">
+                <path d="M 48 560 Q 40 532 52 506 Q 60 484 48 468"/>
+                <path d="M 62 560 Q 72 536 62 514"/>
+                <path d="M 808 560 Q 798 532 810 505 Q 818 482 806 462"/>
               </g>
 
-              <!-- Fishing Lines Layer -->
-              <g id="lines-layer">
-                ${state.pairs.map((p) => renderFishingLine(p)).join('')}
-              </g>
-
-              <!-- Boats with Puppy Captains Layer -->
+              <!-- Boats with Fishermen -->
               <g id="boats-layer">
-                ${state.pairs.map((p) => renderBoat(p)).join('')}
+                ${state.boats.map((b) => renderBoat(b)).join('')}
               </g>
 
-              <!-- Fish Layer -->
-              <g id="fish-layer">
-                ${state.pairs.map((p) => renderFish(p)).join('')}
-              </g>
-
-              <!-- Hanging Number Tokens Layer (un-caught) -->
-              <g id="tokens-layer">
-                ${state.tokens
-                  .filter((t) => !state.caughtIds.has(t.mult))
-                  .map((t) => renderHangingToken(t))
+              <!-- Caught Fish Lines (only for already-caught fish suspended at their boat) -->
+              <g id="caught-lines-layer">
+                ${state.fishes
+                  .filter((f) => f.caught)
+                  .map((f) => renderCaughtLine(f))
                   .join('')}
+              </g>
+
+              <!-- Dynamic Active Casting / Reeling Line Layer -->
+              <g id="dynamic-cast-layer"></g>
+
+              <!-- Water Splash Effects Layer -->
+              <g id="splash-layer"></g>
+
+              <!-- Swimming & Caught Fish Layer -->
+              <g id="fish-layer">
+                ${state.fishes.map((f) => renderFish(f)).join('')}
               </g>
             </svg>
 
-            <!-- Congratulatory Floating Banner -->
+            ${
+              !state.started && !allDone
+                ? `<div class="pond-start-overlay" id="pond-start-overlay">
+                    <div class="pond-start-card">
+                      <div style="font-size:1.8rem; margin-bottom:4px;">🎣</div>
+                      <div class="pond-start-title">Sẵn sàng câu cá Bảng nhân ${state.table}?</div>
+                      <div class="pond-start-sub">Ngư dân sẽ chọn ngẫu nhiên 1 phép nhân trên thuyền. Em hãy bấm đúng chú cá mang kết quả đang bơi nhé!</div>
+                      <button class="btn btn-emerald" id="btn-overlay-start">🎮 Bắt đầu chơi ngay</button>
+                    </div>
+                  </div>`
+                : ''
+            }
+
+            <!-- Floating Target Equation Pill (when playing) -->
+            ${
+              state.started && activeBoat
+                ? `<div class="pond-target-pill">
+                    <span>🎯 Thuyền đang câu:</span>
+                    <strong>${state.table} × ${activeBoat.mult} = ?</strong>
+                  </div>`
+                : ''
+            }
+
+            <!-- Congratulatory / Feedback Banner -->
             <div id="fish-congrats-banner" class="fish-congrats-banner hidden"></div>
           </div>
         </div>
@@ -256,262 +326,413 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
     bindEvents();
   }
 
-  function getBoatAnchor(pair) {
-    // Rod tip position relative to boat center
-    const rodTipX = pair.boat.x - 62;
-    const rodTipY = pair.boat.y - 36;
-    return { rodTipX, rodTipY };
-  }
-
-  function getFishTargetPos(pair) {
-    const isCaught = state.caughtIds.has(pair.id);
-    if (isCaught) {
-      // Reeled up just below the boat's rod above the water!
-      return {
-        x: pair.boat.x - 52,
-        y: pair.boat.y + 34,
-        isCaught: true,
-      };
-    }
-    return {
-      x: pair.fish.x,
-      y: pair.fish.y,
-      isCaught: false,
-    };
-  }
-
-  function renderFishingLine(pair) {
-    const { rodTipX, rodTipY } = getBoatAnchor(pair);
-    const fishPos = getFishTargetPos(pair);
-    // Hook sits right at mouth of fish (right side of fish, facing right)
-    const hookX = fishPos.x + 56;
-    const hookY = fishPos.y + 6;
-    const isHover = state.highlightHint && state.hoveredPairId === pair.id;
-    const isCaught = fishPos.isCaught;
-    const d = isCaught
-      ? `M ${rodTipX} ${rodTipY} Q ${(rodTipX + hookX) / 2 - 8} ${(rodTipY + hookY) / 2} ${hookX} ${hookY}`
-      : buildLinePath(rodTipX, rodTipY, hookX, hookY, pair.curveSeed, state.tangledLines);
+  function renderBoat(boat) {
+    const isCaught = state.caughtIds.has(boat.id);
+    const isActive = state.started && state.activeBoatId === boat.id && !isCaught;
 
     return `
-      <path
-        d="${d}"
-        class="fishing-line ${isHover ? 'is-highlighted' : ''} ${isCaught ? 'is-caught' : ''}"
-        data-line-pair="${pair.id}"
-        fill="none"
-        stroke="${isCaught ? '#10B981' : isHover ? '#4F46E5' : '#6B4423'}"
-        stroke-width="${isHover ? '3.4' : '2.1'}"
-        stroke-linecap="round"
-      />
-    `;
-  }
+      <g class="boat-group ${isCaught ? 'is-caught' : ''} ${isActive ? 'is-active-boat' : ''}"
+         data-boat-id="${boat.id}"
+         transform="translate(${boat.x.toFixed(1)}, ${boat.y.toFixed(1)})">
+        <!-- Pulsing spotlight ring on active boat -->
+        ${
+          isActive
+            ? `<ellipse class="active-boat-halo" cx="0" cy="4" rx="68" ry="38" fill="rgba(250, 204, 21, 0.22)" stroke="#F59E0B" stroke-width="3" stroke-dasharray="6 4"/>`
+            : ''
+        }
 
-  function renderBoat(pair) {
-    const { x, y } = pair.boat;
-    const isCaught = state.caughtIds.has(pair.id);
-    const isHover = state.highlightHint && state.hoveredPairId === pair.id;
-
-    return `
-      <g class="boat-group ${isCaught ? 'is-caught' : ''} ${isHover ? 'is-hovered' : ''}"
-         data-pair-id="${pair.id}"
-         transform="translate(${x}, ${y})">
         <!-- Water ripple under boat -->
-        <ellipse cx="0" cy="24" rx="54" ry="7" fill="rgba(56, 189, 248, 0.25)"/>
+        <ellipse cx="0" cy="24" rx="54" ry="7" fill="rgba(56, 189, 248, 0.28)"/>
 
         <!-- Fishing rod sticking out left -->
-        <path d="M -22 2 Q -46 -28 -62 -36" fill="none" stroke="#451A03" stroke-width="3" stroke-linecap="round"/>
+        <path d="M -20 0 Q -44 -28 -62 -38" fill="none" stroke="#451A03" stroke-width="3.2" stroke-linecap="round"/>
+        <circle cx="-62" cy="-38" r="2.8" fill="#F59E0B"/>
 
         <!-- Boat cabin glass (right side) -->
         <path d="M 8 -14 L 34 -14 L 44 2 L 6 2 Z" fill="#E0F2FE" stroke="#0369A1" stroke-width="2" stroke-linejoin="round"/>
         <line x1="23" y1="-14" x2="26" y2="2" stroke="#0369A1" stroke-width="1.8"/>
 
-        <!-- Puppy Captain -->
-        <g transform="translate(-8, -10)">
-          <!-- Ears -->
-          <ellipse cx="-14" cy="-3" rx="6" ry="9" transform="rotate(14 -14 -3)" fill="#A16207" stroke="#451A03" stroke-width="1.5"/>
-          <ellipse cx="14" cy="-3" rx="6" ry="9" transform="rotate(-14 14 -3)" fill="#A16207" stroke="#451A03" stroke-width="1.5"/>
+        <!-- Fisherman (Ngư dân) -->
+        <g transform="translate(-8, -8)">
+          <!-- Torso / Shirt & Life Vest -->
+          <path d="M -11 8 C -11 -2, 11 -2, 11 8 Z" fill="#0284C7" stroke="#075985" stroke-width="1.4"/>
+          <path d="M -7 8 L -7 1 L 7 1 L 7 8 Z" fill="#F97316" opacity="0.9"/>
+          <!-- Arms holding rod -->
+          <path d="M -9 3 L -15 -1" stroke="#FDBA74" stroke-width="3.4" stroke-linecap="round"/>
           <!-- Head -->
-          <circle cx="0" cy="-2" r="14" fill="#FDE68A" stroke="#78350F" stroke-width="1.6"/>
-          <!-- Eyes -->
-          <circle cx="-5" cy="-5" r="2.2" fill="#1E293B"/>
-          <circle cx="5" cy="-5" r="2.2" fill="#1E293B"/>
-          <circle cx="-5.6" cy="-5.8" r="0.8" fill="#FFF"/>
-          <circle cx="4.4" cy="-5.8" r="0.8" fill="#FFF"/>
-          <!-- Muzzle & Nose -->
-          <ellipse cx="0" cy="2" rx="6.5" ry="4.8" fill="#FFFBEB"/>
-          <ellipse cx="0" cy="0" rx="2.6" ry="1.9" fill="#451A03"/>
-          <path d="M -3 3 Q 0 6 3 3" fill="none" stroke="#451A03" stroke-width="1.3" stroke-linecap="round"/>
+          <circle cx="0" cy="-6" r="8.5" fill="#FED7AA" stroke="#9A3412" stroke-width="1.3"/>
+          <!-- Eyes & Smile -->
+          <circle cx="-3" cy="-7" r="1.4" fill="#1E293B"/>
+          <circle cx="3" cy="-7" r="1.4" fill="#1E293B"/>
+          <path d="M -2.8 -3.5 Q 0 -1.3 2.8 -3.5" fill="none" stroke="#9A3412" stroke-width="1.2" stroke-linecap="round"/>
+          <!-- Traditional Vietnamese Fisherman Conical Hat (Nón lá) -->
+          <path d="M -15 -10 L 0 -22 L 15 -10 Z" fill="#FDE047" stroke="#A16207" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M -11 -10 L 11 -10" stroke="#CA8A04" stroke-width="1.2"/>
         </g>
 
-        <!-- Red Boat Hull -->
-        <path d="M -52 0 L 52 0 L 38 22 L -38 22 Z" fill="${isCaught ? '#10B981' : '#EF4444'}" stroke="#7F1D1D" stroke-width="2" stroke-linejoin="round" filter="url(#softShadow)"/>
-        <path d="M -46 4 L 46 4" stroke="#DBEAFE" stroke-width="2.5" stroke-linecap="round"/>
+        <!-- Boat Hull -->
+        <path d="M -54 0 L 54 0 L 40 23 L -40 23 Z"
+              fill="${isCaught ? '#10B981' : isActive ? '#F59E0B' : '#EF4444'}"
+              stroke="${isCaught ? '#065F46' : isActive ? '#B45309' : '#7F1D1D'}"
+              stroke-width="2.2"
+              stroke-linejoin="round"
+              filter="${isActive ? 'url(#activeBoatGlow)' : 'url(#softShadow)'}"/>
+        <path d="M -47 4.5 L 47 4.5" stroke="#E0F2FE" stroke-width="2.4" stroke-linecap="round"/>
 
         <!-- Equation on Boat Hull -->
-        <text x="0" y="16" text-anchor="middle" fill="#FFFFFF" font-size="14" font-weight="800" font-family="Be Vietnam Pro, sans-serif">
-          ${state.table} × ${pair.mult}${isCaught ? ` = ${pair.answer}` : ''}
+        <text x="0" y="17" text-anchor="middle" fill="#FFFFFF" font-size="14" font-weight="800" font-family="Be Vietnam Pro, sans-serif">
+          ${state.table} × ${boat.mult}${isCaught ? ` = ${boat.answer}` : ''}
         </text>
       </g>
     `;
   }
 
-  function renderFish(pair) {
-    const pos = getFishTargetPos(pair);
-    const isCaught = pos.isCaught;
-    const isJust = state.justCaughtId === pair.id;
-    const isHover = state.highlightHint && state.hoveredPairId === pair.id;
+  function renderCaughtLine(fish) {
+    const boat = state.boats.find((b) => b.id === fish.id);
+    if (!boat) return '';
+    const rod = getRodTip(boat);
+    const hookX = fish.caughtX + 46;
+    const hookY = fish.caughtY + 2;
+    return `
+      <path d="M ${rod.x.toFixed(1)} ${rod.y.toFixed(1)} Q ${((rod.x + hookX) / 2 - 6).toFixed(1)} ${((rod.y + hookY) / 2).toFixed(1)} ${hookX.toFixed(1)} ${hookY.toFixed(1)}"
+            fill="none" stroke="#10B981" stroke-width="2.2" stroke-linecap="round"/>
+    `;
+  }
+
+  function renderFish(fish) {
+    const posX = fish.caught ? fish.caughtX : fish.x;
+    const posY = fish.caught ? fish.caughtY : fish.y;
+    const dir = fish.caught ? 1 : fish.dir;
+    const isJust = state.justCaughtId === fish.id;
 
     return `
-      <g class="fish-group ${isCaught ? 'is-caught' : ''} ${isJust ? 'is-just-caught' : ''} ${isHover ? 'is-hovered' : ''}"
-         data-fish-id="${pair.id}"
-         transform="translate(${pos.x}, ${pos.y})">
-        <!-- Hook on mouth (right side) -->
-        <path d="M 46 0 Q 57 0 56 8 Q 55 15 47 13" fill="none" stroke="#1E293B" stroke-width="2.4" stroke-linecap="round"/>
+      <g class="fish-group ${fish.caught ? 'is-caught' : 'is-swimming'} ${isJust ? 'is-just-caught' : ''}"
+         data-fish-id="${fish.id}"
+         data-fish-val="${fish.value}"
+         transform="translate(${posX.toFixed(1)}, ${posY.toFixed(1)})">
+        <!-- Flip only the fish visual body so it faces swim direction; keep text upright & readable -->
+        <g class="fish-body-flip" transform="scale(${dir}, 1)">
+          <!-- Hook at mouth if caught -->
+          ${
+            fish.caught
+              ? `<path d="M 44 0 Q 54 0 53 7 Q 52 13 45 11" fill="none" stroke="#1E293B" stroke-width="2.2" stroke-linecap="round"/>`
+              : ''
+          }
+          <!-- Tail fin (left) -->
+          <path d="M -36 0 L -56 -14 Q -50 0 -56 14 Z" fill="url(#fishGold)" stroke="#92400E" stroke-width="1.6" stroke-linejoin="round"/>
+          <!-- Top & Bottom fins -->
+          <path d="M -12 -16 Q 0 -29 14 -18 Z" fill="url(#fishGold)" stroke="#92400E" stroke-width="1.4"/>
+          <path d="M -6 17 Q 4 26 12 16 Z" fill="url(#fishGold)" stroke="#92400E" stroke-width="1.4"/>
+          <!-- Body -->
+          <ellipse cx="0" cy="0" rx="43" ry="22" fill="url(#fishBodyBlue)" stroke="#075985" stroke-width="1.8" filter="url(#softShadow)"/>
+          <!-- Yellow Head -->
+          <path d="M 14 -20 C 33 -16, 43 -8, 43 0 C 43 8, 33 16, 14 20 C 21 10, 21 -10, 14 -20 Z" fill="url(#fishGold)"/>
+          <!-- Eye -->
+          <circle cx="28" cy="-5" r="4.3" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.3"/>
+          <circle cx="29" cy="-5" r="2" fill="#0F172A"/>
+        </g>
 
-        <!-- Tail fin (left) -->
-        <path d="M -38 0 L -58 -15 Q -52 0 -58 15 Z" fill="url(#fishGold)" stroke="#92400E" stroke-width="1.6" stroke-linejoin="round"/>
-        <!-- Top & Bottom fins -->
-        <path d="M -14 -16 Q 0 -30 14 -18 Z" fill="url(#fishGold)" stroke="#92400E" stroke-width="1.4"/>
-        <path d="M -6 17 Q 4 27 12 16 Z" fill="url(#fishGold)" stroke="#92400E" stroke-width="1.4"/>
-
-        <!-- Fish Body (Blue-to-Yellow) -->
-        <ellipse cx="0" cy="0" rx="44" ry="22" fill="url(#fishBodyBlue)" stroke="#075985" stroke-width="1.8" filter="url(#softShadow)"/>
-        <!-- Yellow Head Patch -->
-        <path d="M 14 -20 C 34 -16, 44 -8, 44 0 C 44 8, 34 16, 14 20 C 22 10, 22 -10, 14 -20 Z" fill="url(#fishGold)"/>
-
-        <!-- Eye -->
-        <circle cx="29" cy="-5" r="4.5" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.3"/>
-        <circle cx="30" cy="-5" r="2.1" fill="#0F172A"/>
-
-        <!-- Circular Drop Slot on Fish Body -->
+        <!-- Result Number Circle (always upright & crisp!) -->
         <circle
-          cx="-4" cy="0" r="17.5"
+          cx="0" cy="0" r="17.5"
           class="fish-drop-circle"
-          data-drop-fish="${pair.id}"
-          fill="${isCaught ? '#ECFDF5' : '#EFF6FF'}"
-          stroke="${isCaught ? '#10B981' : '#EC4899'}"
-          stroke-width="${isCaught ? '2.8' : '2.2'}"
+          fill="${fish.caught ? '#ECFDF5' : '#FFFFFF'}"
+          stroke="${fish.caught ? '#10B981' : '#F59E0B'}"
+          stroke-width="${fish.caught ? '2.8' : '2.4'}"
         />
-
-        ${
-          isCaught
-            ? `<text x="-4" y="6" text-anchor="middle" fill="#047857" font-size="15" font-weight="800" font-family="JetBrains Mono, monospace">${pair.answer}</text>`
-            : `<text x="-4" y="5" text-anchor="middle" fill="#94A3B8" font-size="13" font-weight="700">?</text>`
-        }
+        <text x="0" y="6" text-anchor="middle" fill="${fish.caught ? '#047857' : '#0F172A'}" font-size="15.5" font-weight="800" font-family="JetBrains Mono, monospace">
+          ${fish.value}
+        </text>
       </g>
     `;
   }
 
-  function renderHangingToken(token) {
-    const { x, y, stringTopY } = token.slot;
-    const isSel = state.selectedTokenId === token.id;
-    return `
-      <g class="hanging-token ${isSel ? 'is-selected' : ''}"
-         data-token-id="${token.id}"
-         data-token-mult="${token.mult}"
-         data-token-val="${token.value}"
-         data-base-x="${x}"
-         data-base-y="${y}"
-         transform="translate(${x}, ${y})">
-        <!-- Hanging thread from top -->
-        <line x1="0" y1="${stringTopY - y}" x2="0" y2="-22" stroke="#94A3B8" stroke-width="1.6" stroke-dasharray="3 3" class="token-string"/>
-        <!-- Little knot / ring -->
-        <circle cx="0" cy="-22" r="3.5" fill="#F59E0B" stroke="#B45309" stroke-width="1.2" class="token-knot"/>
-        <!-- Floating Number Bubble -->
-        <circle cx="0" cy="0" r="22" fill="${isSel ? '#EEF2FF' : '#FFFFFF'}" stroke="${isSel ? '#4F46E5' : '#F59E0B'}" stroke-width="3" filter="url(#softShadow)"/>
-        <text x="0" y="6" text-anchor="middle" fill="#1E293B" font-size="16" font-weight="800" font-family="JetBrains Mono, monospace">${token.value}</text>
-      </g>
-    `;
-  }
-
-  function showCongratsBanner(pair) {
+  function showCongratsBanner(text, isWarn = false) {
     const banner = container.querySelector('#fish-congrats-banner');
     if (!banner) return;
-    banner.innerHTML = `
-      <span>🎉 Tuyệt vời! <strong>${state.table} × ${pair.mult} = ${pair.answer}</strong> — Đã kéo cá lên!</span>
-    `;
+    banner.innerHTML = `<span>${text}</span>`;
+    banner.classList.toggle('is-warn', isWarn);
     banner.classList.remove('hidden');
     clearTimeout(banner._hideTimer);
     banner._hideTimer = setTimeout(() => {
       banner.classList.add('hidden');
-    }, 2200);
+    }, 2300);
   }
 
-  function animateReelUp(pair) {
-    const fishEl = container.querySelector(`[data-fish-id="${pair.id}"]`);
-    const lineEl = container.querySelector(`[data-line-pair="${pair.id}"]`);
-    if (!fishEl || !lineEl) return;
+  // ---------------------------------------------------------------------------
+  // CLICK FISH -> CAST LINE -> HIT (REEL UP) OR MISS (CANNOT REACH)
+  // ---------------------------------------------------------------------------
+  function handleFishClick(fishId) {
+    if (state.castAnim) return; // wait for current cast animation
+    const fish = state.fishes.find((f) => f.id === fishId);
+    if (!fish || fish.caught) return;
 
-    const startX = pair.fish.x;
-    const startY = pair.fish.y;
-    const endX = pair.boat.x - 50;
-    const endY = pair.boat.y + 34;
-    const { rodTipX, rodTipY } = getBoatAnchor(pair);
-    const duration = 520;
-    const t0 = performance.now();
-
-    function step(now) {
-      const p = Math.min(1, (now - t0) / duration);
-      const ease = 1 - Math.pow(1 - p, 3);
-      const curX = startX + (endX - startX) * ease;
-      const curY = startY + (endY - startY) * ease;
-      fishEl.setAttribute('transform', `translate(${curX.toFixed(1)}, ${curY.toFixed(1)})`);
-      const hookX = curX + 56;
-      const hookY = curY + 6;
-      lineEl.setAttribute(
-        'd',
-        `M ${rodTipX} ${rodTipY} Q ${((rodTipX + hookX) / 2 - 8).toFixed(1)} ${((rodTipY + hookY) / 2).toFixed(1)} ${hookX.toFixed(1)} ${hookY.toFixed(1)}`
-      );
-      if (p < 1) requestAnimationFrame(step);
+    if (!state.started) {
+      startGame();
+      return;
     }
-    requestAnimationFrame(step);
-  }
 
-  function handleAnswerDrop(tokenMult, fishId) {
-    const pair = state.pairs.find((p) => p.id === fishId);
-    if (!pair || state.caughtIds.has(fishId)) return false;
+    const boat = state.boats.find((b) => b.id === state.activeBoatId);
+    if (!boat) return;
 
     state.attempts++;
-    const tokenVal = state.table * tokenMult;
+    const isCorrect = fish.value === boat.answer;
 
-    if (pair.answer === tokenVal) {
-      state.caughtIds.add(pair.id);
-      state.justCaughtId = pair.id;
-      state.selectedTokenId = null;
-      soundEngine.playSuccess();
-      render();
-      animateReelUp(pair);
-      showCongratsBanner(pair);
-
-      if (state.caughtIds.size === MULTIPLIERS.length) {
-        showToast(`🏆 Xuất sắc! Em đã hoàn thành bảng nhân ${state.table} (${state.caughtIds.size}/${MULTIPLIERS.length})!`, 'success');
-      } else {
-        showToast(`🎉 Đúng rồi! ${state.table} × ${pair.mult} = ${pair.answer}`, 'success');
-      }
-      return true;
+    if (isCorrect) {
+      // Phase 1: Cast line straight to the fish (240ms), then Phase 2: Reel fish up to boat (500ms)
+      soundEngine.playPop();
+      state.castAnim = {
+        phase: 'cast',
+        boat,
+        fish,
+        startTime: performance.now(),
+        duration: 240,
+        startFishX: fish.x,
+        startFishY: fish.y,
+      };
     } else {
-      state.wrongAttempts++;
+      // Wrong fish! Fisherman casts, line falls short / misses beside the fish!
+      state.streak = 0;
       soundEngine.playFall();
-      const fishEl = container.querySelector(`[data-fish-id="${fishId}"]`);
-      if (fishEl) {
-        fishEl.classList.add('is-wrong-shake');
-        setTimeout(() => fishEl.classList.remove('is-wrong-shake'), 420);
-      }
-      showToast(`Chưa đúng! Hãy lần theo dây câu xem chú cá này nối với thuyền phép nhân nào nhé.`, 'warn');
-      return false;
+      const missOffsetX = fish.x > POND_W / 2 ? -68 : 68;
+      const missX = Math.max(40, Math.min(POND_W - 40, fish.x + missOffsetX));
+      const missY = Math.max(WATER_TOP_Y + 12, fish.y - 48);
+
+      state.castAnim = {
+        phase: 'miss',
+        boat,
+        fish,
+        startTime: performance.now(),
+        duration: 520,
+        missX,
+        missY,
+        splashSpawned: false,
+      };
+      // Fish darts away slightly
+      fish.boostUntil = performance.now() + 900;
+      fish.dir = fish.x < missX ? -1 : 1;
+      fish.vx = fish.dir * 85;
+
+      showCongratsBanner(
+        `💦 Trượt rồi! Cần câu không trúng cá (${state.table} × ${boat.mult} ≠ ${fish.value})`,
+        true
+      );
+      showToast(`Chưa đúng! ${state.table} × ${boat.mult} không bằng ${fish.value}. Hãy chọn chú cá khác!`, 'warn');
     }
   }
 
-  function bindEvents() {
+  // ---------------------------------------------------------------------------
+  // ANIMATION LOOP (SWIMMING FISH + BOBBING BOATS + CAST/REEL/MISS LINE)
+  // ---------------------------------------------------------------------------
+  function animate(now) {
+    rafId = requestAnimationFrame(animate);
+    const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
+    lastFrameTime = now;
+
     const svg = container.querySelector('#pond-svg');
+    if (!svg) return;
 
-    container.querySelector('#chk-tangled')?.addEventListener('change', (e) => {
-      state.tangledLines = e.target.checked;
-      render();
-    });
+    // 1. Gentle boat bobbing on waves
+    for (const b of state.boats) {
+      const bobY = Math.sin(now * 0.0022 + b.bobPhase) * 2.3;
+      const boatEl = svg.querySelector(`[data-boat-id="${b.id}"]`);
+      if (boatEl) {
+        boatEl.setAttribute('transform', `translate(${b.x.toFixed(1)}, ${(b.y + bobY).toFixed(1)})`);
+      }
+    }
 
-    container.querySelector('#chk-line-hint')?.addEventListener('change', (e) => {
-      state.highlightHint = e.target.checked;
-      render();
+    // 2. Free-swimming fish in the water zone
+    const speedFactor = state.slowSwim ? 0.52 : 1.0;
+    for (const f of state.fishes) {
+      if (f.caught) continue;
+      // Pause the fish being reeled/caught so line stays locked cleanly
+      if (state.castAnim && (state.castAnim.phase === 'cast' || state.castAnim.phase === 'reel') && state.castAnim.fish.id === f.id) {
+        continue;
+      }
+
+      const boost = now < f.boostUntil ? 1.8 : 1.0;
+      f.x += f.vx * dt * speedFactor * boost;
+      f.y += f.vy * dt * speedFactor + Math.sin(now * 0.0028 + f.phase) * 14 * dt;
+
+      if (f.x < 68) {
+        f.x = 68;
+        f.vx = Math.abs(f.vx);
+        f.dir = 1;
+      } else if (f.x > POND_W - 68) {
+        f.x = POND_W - 68;
+        f.vx = -Math.abs(f.vx);
+        f.dir = -1;
+      }
+
+      if (f.y < WATER_TOP_Y + 34) {
+        f.y = WATER_TOP_Y + 34;
+        f.vy = Math.abs(f.vy);
+      } else if (f.y > POND_H - 34) {
+        f.y = POND_H - 34;
+        f.vy = -Math.abs(f.vy);
+      }
+
+      // Gently calm speed back to normal cruising speed after boost
+      if (now >= f.boostUntil && Math.abs(f.vx) > 65) {
+        f.vx = f.dir * (38 + Math.random() * 18);
+      }
+
+      const fishEl = svg.querySelector(`[data-fish-id="${f.id}"]`);
+      if (fishEl) {
+        fishEl.setAttribute('transform', `translate(${f.x.toFixed(1)}, ${f.y.toFixed(1)})`);
+        const flipEl = fishEl.querySelector('.fish-body-flip');
+        if (flipEl) flipEl.setAttribute('transform', `scale(${f.dir}, 1)`);
+      }
+    }
+
+    // 3. Dynamic Cast / Reel / Miss Line Animation
+    const dynLayer = svg.querySelector('#dynamic-cast-layer');
+    if (dynLayer) {
+      if (!state.castAnim) {
+        if (dynLayer.childElementCount > 0) dynLayer.innerHTML = '';
+      } else {
+        const anim = state.castAnim;
+        const rod = getRodTip(anim.boat);
+        const p = Math.min(1, (now - anim.startTime) / anim.duration);
+
+        if (anim.phase === 'cast') {
+          const ease = 1 - Math.pow(1 - p, 2);
+          const mouthX = anim.fish.x + anim.fish.dir * 42;
+          const mouthY = anim.fish.y;
+          const curX = rod.x + (mouthX - rod.x) * ease;
+          const curY = rod.y + (mouthY - rod.y) * ease;
+          const ctrlX = (rod.x + curX) / 2 - 25 * (1 - p);
+          const ctrlY = Math.min(rod.y, curY) - 24 * (1 - p);
+
+          dynLayer.innerHTML = `
+            <path d="M ${rod.x} ${rod.y} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${curX.toFixed(1)} ${curY.toFixed(1)}"
+                  fill="none" stroke="#451A03" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="${curX.toFixed(1)}" cy="${curY.toFixed(1)}" r="4" fill="#F59E0B" stroke="#451A03" stroke-width="1.3"/>
+          `;
+
+          if (p >= 1) {
+            // Switch to reel phase!
+            state.splashes.push({ x: mouthX, y: WATER_TOP_Y + 4, startTime: now, color: '#38BDF8' });
+            anim.phase = 'reel';
+            anim.startTime = now;
+            anim.duration = 520;
+            anim.startFishX = anim.fish.x;
+            anim.startFishY = anim.fish.y;
+            anim.endFishX = anim.boat.x - 48;
+            anim.endFishY = anim.boat.y + 34;
+          }
+        } else if (anim.phase === 'reel') {
+          const ease = 1 - Math.pow(1 - p, 3);
+          const curFishX = anim.startFishX + (anim.endFishX - anim.startFishX) * ease;
+          const curFishY = anim.startFishY + (anim.endFishY - anim.startFishY) * ease;
+          anim.fish.x = curFishX;
+          anim.fish.y = curFishY;
+
+          const fishEl = svg.querySelector(`[data-fish-id="${anim.fish.id}"]`);
+          if (fishEl) {
+            fishEl.setAttribute('transform', `translate(${curFishX.toFixed(1)}, ${curFishY.toFixed(1)})`);
+          }
+
+          const hookX = curFishX + anim.fish.dir * 42;
+          const hookY = curFishY;
+          dynLayer.innerHTML = `
+            <path d="M ${rod.x} ${rod.y} Q ${((rod.x + hookX) / 2 - 6).toFixed(1)} ${((rod.y + hookY) / 2).toFixed(1)} ${hookX.toFixed(1)} ${hookY.toFixed(1)}"
+                  fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round"/>
+          `;
+
+          if (p >= 1) {
+            // Complete catch!
+            const caughtFish = anim.fish;
+            const boat = anim.boat;
+            caughtFish.caught = true;
+            caughtFish.caughtX = anim.endFishX;
+            caughtFish.caughtY = anim.endFishY;
+            caughtFish.dir = 1;
+
+            state.castAnim = null;
+            state.caughtIds.add(boat.id);
+            state.justCaughtId = boat.id;
+            state.streak++;
+            const gained = 10 + (state.streak > 1 ? (state.streak - 1) * 2 : 0);
+            state.score += gained;
+
+            soundEngine.playSuccess();
+            if (state.caughtIds.size < MULTIPLIERS.length) {
+              pickRandomUncaughtBoat();
+            } else {
+              state.activeBoatId = null;
+            }
+            render();
+
+            if (state.caughtIds.size === MULTIPLIERS.length) {
+              showCongratsBanner(`🏆 Tuyệt vời! Em đã câu đủ ${MULTIPLIERS.length}/${MULTIPLIERS.length} chú cá (+${gained} điểm)!`);
+              showToast(`🏆 Hoàn thành bảng nhân ${state.table} với ${state.score} điểm!`, 'success');
+            } else {
+              showCongratsBanner(`🎉 Đúng rồi! ${state.table} × ${boat.mult} = ${boat.answer} (+${gained} điểm)`);
+              showToast(`🎉 Đúng rồi! ${state.table} × ${boat.mult} = ${boat.answer} (+${gained} điểm)`, 'success');
+            }
+          }
+        } else if (anim.phase === 'miss') {
+          // Line shoots halfway toward missX/missY then snaps back!
+          const reach = p < 0.55 ? p / 0.55 : 1 - (p - 0.55) / 0.45;
+          const ease = Math.sin((reach * Math.PI) / 2);
+          const curX = rod.x + (anim.missX - rod.x) * ease;
+          const curY = rod.y + (anim.missY - rod.y) * ease;
+
+          if (p >= 0.45 && !anim.splashSpawned) {
+            anim.splashSpawned = true;
+            state.splashes.push({ x: anim.missX, y: anim.missY, startTime: now, color: '#F43F5E' });
+          }
+
+          dynLayer.innerHTML = `
+            <path d="M ${rod.x} ${rod.y} Q ${((rod.x + curX) / 2 + 24).toFixed(1)} ${((rod.y + curY) / 2 - 22).toFixed(1)} ${curX.toFixed(1)} ${curY.toFixed(1)}"
+                  fill="none" stroke="#EF4444" stroke-width="2.2" stroke-dasharray="5 4" stroke-linecap="round"/>
+            <circle cx="${curX.toFixed(1)}" cy="${curY.toFixed(1)}" r="4" fill="#F43F5E"/>
+          `;
+
+          if (p >= 1) {
+            state.castAnim = null;
+            dynLayer.innerHTML = '';
+          }
+        }
+      }
+    }
+
+    // 4. Water Splash Ripples
+    const splashLayer = svg.querySelector('#splash-layer');
+    if (splashLayer) {
+      if (state.splashes.length === 0) {
+        if (splashLayer.childElementCount > 0) splashLayer.innerHTML = '';
+      } else {
+        let html = '';
+        for (let i = state.splashes.length - 1; i >= 0; i--) {
+          const sp = state.splashes[i];
+          const age = (now - sp.startTime) / 600;
+          if (age >= 1) {
+            state.splashes.splice(i, 1);
+            continue;
+          }
+          const rx = 10 + age * 28;
+          const ry = 4 + age * 10;
+          const op = (1 - age).toFixed(2);
+          html += `<ellipse cx="${sp.x.toFixed(1)}" cy="${sp.y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="none" stroke="${sp.color}" stroke-width="2.5" opacity="${op}"/>`;
+        }
+        splashLayer.innerHTML = html;
+      }
+    }
+  }
+
+  rafId = requestAnimationFrame(animate);
+
+  // ---------------------------------------------------------------------------
+  // EVENTS
+  // ---------------------------------------------------------------------------
+  function bindEvents() {
+    container.querySelector('#btn-fish-start')?.addEventListener('click', startGame);
+    container.querySelector('#btn-overlay-start')?.addEventListener('click', startGame);
+
+    container.querySelector('#chk-slow-swim')?.addEventListener('change', (e) => {
+      state.slowSwim = e.target.checked;
     });
 
     container.querySelector('#btn-fish-replay')?.addEventListener('click', () => {
@@ -530,178 +751,22 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
       }
     });
 
-    // Hover highlight on boats or fish to help trace fishing line
-    svg.querySelectorAll('[data-pair-id], [data-fish-id]').forEach((el) => {
-      const pid = Number(el.dataset.pairId || el.dataset.fishId);
-      el.addEventListener('pointerenter', () => {
-        if (state.dragging) return;
-        state.hoveredPairId = pid;
-        updateHoverClasses(svg);
-      });
-      el.addEventListener('pointerleave', () => {
-        if (state.dragging) return;
-        if (state.hoveredPairId === pid) {
-          state.hoveredPairId = null;
-          updateHoverClasses(svg);
-        }
-      });
-    });
-
-    // Tap-to-place fallback on fish
-    svg.querySelectorAll('[data-fish-id]').forEach((el) => {
-      el.addEventListener('click', () => {
-        if (state.selectedTokenId == null) return;
-        const tok = state.tokens.find((t) => t.id === state.selectedTokenId);
-        const fid = Number(el.dataset.fishId);
-        if (tok && !state.caughtIds.has(fid)) {
-          handleAnswerDrop(tok.mult, fid);
-        }
-      });
-    });
-
-    // Pointer-based Drag & Drop for Hanging Number Tokens (works on mouse + touch)
-    svg.querySelectorAll('.hanging-token').forEach((tokEl) => {
-      tokEl.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0 && e.pointerType === 'mouse') return;
+    container.querySelectorAll('[data-fish-id]').forEach((el) => {
+      el.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
-
-        const tokId = tokEl.dataset.tokenId;
-        const tokMult = Number(tokEl.dataset.tokenMult);
-        const baseX = Number(tokEl.dataset.baseX);
-        const baseY = Number(tokEl.dataset.baseY);
-
-        // Move dragged token to top of SVG stack
-        svg.appendChild(tokEl);
-        tokEl.classList.add('is-dragging');
-        const stringEl = tokEl.querySelector('.token-string');
-        const knotEl = tokEl.querySelector('.token-knot');
-        if (stringEl) stringEl.style.display = 'none';
-        if (knotEl) knotEl.style.display = 'none';
-
-        const ptStart = clientToSvgPoint(svg, e.clientX, e.clientY);
-        state.dragging = {
-          el: tokEl,
-          id: tokId,
-          mult: tokMult,
-          baseX,
-          baseY,
-          offsetX: ptStart.x - baseX,
-          offsetY: ptStart.y - baseY,
-          moved: false,
-          overFishId: null,
-        };
-        soundEngine.playPop();
-
-        try {
-          tokEl.setPointerCapture(e.pointerId);
-        } catch {}
+        const fid = Number(el.dataset.fishId);
+        handleFishClick(fid);
       });
-
-      tokEl.addEventListener('pointermove', (e) => {
-        if (!state.dragging || state.dragging.el !== tokEl) return;
-        const pt = clientToSvgPoint(svg, e.clientX, e.clientY);
-        const nx = pt.x - state.dragging.offsetX;
-        const ny = pt.y - state.dragging.offsetY;
-
-        if (Math.hypot(nx - state.dragging.baseX, ny - state.dragging.baseY) > 6) {
-          state.dragging.moved = true;
-        }
-        tokEl.setAttribute('transform', `translate(${nx.toFixed(1)}, ${ny.toFixed(1)})`);
-
-        // Hit-test against uncaught fish circular slots
-        let hitFishId = null;
-        let bestDist = 48;
-        for (const pair of state.pairs) {
-          if (state.caughtIds.has(pair.id)) continue;
-          const fx = pair.fish.x - 4;
-          const fy = pair.fish.y;
-          const dist = Math.hypot(nx - fx, ny - fy);
-          if (dist < bestDist) {
-            bestDist = dist;
-            hitFishId = pair.id;
-          }
-        }
-        state.dragging.overFishId = hitFishId;
-        svg.querySelectorAll('.fish-drop-circle').forEach((c) => {
-          const fid = Number(c.dataset.dropFish);
-          c.classList.toggle('is-drop-target', fid === hitFishId);
-        });
-      });
-
-      const endDrag = (e) => {
-        if (!state.dragging || state.dragging.el !== tokEl) return;
-        const d = state.dragging;
-        state.dragging = null;
-
-        try {
-          tokEl.releasePointerCapture(e.pointerId);
-        } catch {}
-
-        tokEl.classList.remove('is-dragging');
-        svg.querySelectorAll('.fish-drop-circle').forEach((c) => c.classList.remove('is-drop-target'));
-
-        if (d.overFishId !== null) {
-          const matched = handleAnswerDrop(d.mult, d.overFishId);
-          if (matched) return;
-        }
-
-        // If user merely clicked/tapped without dragging, toggle selected state for tap-to-place
-        if (!d.moved) {
-          state.selectedTokenId = state.selectedTokenId === d.id ? null : d.id;
-          render();
-          return;
-        }
-
-        // Snap back to hanging slot
-        tokEl.setAttribute('transform', `translate(${d.baseX}, ${d.baseY})`);
-        const stringEl = tokEl.querySelector('.token-string');
-        const knotEl = tokEl.querySelector('.token-knot');
-        if (stringEl) stringEl.style.display = '';
-        if (knotEl) knotEl.style.display = '';
-      };
-
-      tokEl.addEventListener('pointerup', endDrag);
-      tokEl.addEventListener('pointercancel', endDrag);
     });
-  }
-
-  function updateHoverClasses(svg) {
-    svg.querySelectorAll('[data-line-pair]').forEach((el) => {
-      const id = Number(el.dataset.linePair);
-      const active = state.highlightHint && state.hoveredPairId === id;
-      const caught = state.caughtIds.has(id);
-      el.classList.toggle('is-highlighted', active);
-      if (!caught) {
-        el.setAttribute('stroke', active ? '#4F46E5' : '#6B4423');
-        el.setAttribute('stroke-width', active ? '3.4' : '2.1');
-      }
-    });
-    svg.querySelectorAll('[data-pair-id]').forEach((el) => {
-      el.classList.toggle('is-hovered', state.highlightHint && Number(el.dataset.pairId) === state.hoveredPairId);
-    });
-    svg.querySelectorAll('[data-fish-id]').forEach((el) => {
-      el.classList.toggle('is-hovered', state.highlightHint && Number(el.dataset.fishId) === state.hoveredPairId);
-    });
-  }
-
-  function clientToSvgPoint(svg, clientX, clientY) {
-    const ctm = svg.getScreenCTM();
-    if (ctm) {
-      const pt = svg.createSVGPoint();
-      pt.x = clientX;
-      pt.y = clientY;
-      return pt.matrixTransform(ctm.inverse());
-    }
-    const rect = svg.getBoundingClientRect();
-    return {
-      x: ((clientX - rect.left) / rect.width) * 860,
-      y: ((clientY - rect.top) / rect.height) * 560,
-    };
   }
 
   render();
 
   return {
-    destroy() {},
+    destroy() {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (nextTurnTimer) clearTimeout(nextTurnTimer);
+    },
   };
 }
