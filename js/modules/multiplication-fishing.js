@@ -91,22 +91,27 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
 
     const fishMults = shuffleArray(MULTIPLIERS);
     const palettes = shuffleArray(FISH_PALETTES);
+    const laneYs = [372, 444, 514];
+    const colXs = [155, 430, 705];
     state.fishes = fishMults.map((m, idx) => {
       const col = idx % 3;
       const row = Math.floor(idx / 3);
-      const x = 135 + col * 265 + (Math.random() - 0.5) * 80;
-      const y = 378 + row * 60 + (Math.random() - 0.5) * 16;
-      const dir = Math.random() > 0.5 ? 1 : -1;
-      const speed = 32 + Math.random() * 24;
+      const laneY = laneYs[row];
+      const x = colXs[col] + (row === 1 ? (col === 1 ? 25 : -15) : 0) + (Math.random() - 0.5) * 30;
+      const y = laneY + (Math.random() - 0.5) * 10;
+      const dir = (row + col) % 2 === 0 ? 1 : -1;
+      const speed = 42 + (idx % 3) * 8 + Math.random() * 10;
       return {
         id: m,
         mult: m,
         value: state.table * m,
         palette: palettes[idx % palettes.length],
+        laneY,
         x,
         y,
         vx: dir * speed,
-        vy: (Math.random() - 0.5) * 14,
+        vy: 0,
+        baseSpeed: speed,
         dir,
         phase: idx * 1.15,
         caught: false,
@@ -589,39 +594,90 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
       }
     }
 
-    // 2. Free-swimming fish with natural separation
+    // 2. Free-swimming fish: glide smoothly past each other without clumping
     const speedFactor = state.slowSwim ? 0.5 : 1.0;
-    for (const f of state.fishes) {
-      if (f.caught) continue;
+    const activeFishes = state.fishes.filter((f) => {
+      if (f.caught) return false;
       if (state.castAnim && (state.castAnim.phase === 'cast' || state.castAnim.phase === 'reel') && state.castAnim.fish.id === f.id) {
-        continue;
+        return false;
       }
+      return true;
+    });
 
+    // Pairwise dodge & anti-clumping pass
+    for (let i = 0; i < activeFishes.length; i++) {
+      const a = activeFishes[i];
+      for (let j = i + 1; j < activeFishes.length; j++) {
+        const b = activeFishes[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const absDx = Math.abs(dx);
+        const absDy = Math.abs(dy);
+
+        // Smooth lane dodge when approaching horizontally at similar depth so they glide past cleanly
+        if (absDx < 135 && absDy < 56) {
+          const dodgeSign = dy >= 0 ? 1 : -1;
+          const urgency = 1 - absDx / 135;
+          a.vy -= dodgeSign * 55 * urgency * dt;
+          b.vy += dodgeSign * 55 * urgency * dt;
+
+          // If trailing in same direction too closely, separate speeds slightly
+          if (a.vx * b.vx > 0) {
+            const aAhead = (a.vx > 0 && a.x > b.x) || (a.vx < 0 && a.x < b.x);
+            if (aAhead) {
+              a.vx += Math.sign(a.vx) * 28 * dt;
+              b.vx -= Math.sign(b.vx) * 24 * dt;
+            } else {
+              b.vx += Math.sign(b.vx) * 28 * dt;
+              a.vx -= Math.sign(a.vx) * 24 * dt;
+            }
+          }
+        }
+
+        // Elliptical hard minimum separation so number circles never overlap each other
+        const rx = 108;
+        const ry = 50;
+        const normDist = Math.hypot(dx / rx, dy / ry);
+        if (normDist < 1) {
+          const safeDist = Math.max(normDist, 0.05);
+          const overlap = 1 - safeDist;
+          const nx = normDist > 0.01 ? (dx / rx) / safeDist : (i % 2 === 0 ? 1 : -1);
+          const ny = normDist > 0.01 ? (dy / ry) / safeDist : (i % 2 === 0 ? 0.5 : -0.5);
+          const sepX = nx * rx * overlap * 0.42;
+          const sepY = ny * ry * overlap * 0.48;
+          a.x -= sepX;
+          a.y -= sepY;
+          b.x += sepX;
+          b.y += sepY;
+        }
+      }
+    }
+
+    for (const f of activeFishes) {
       const boost = now < f.boostUntil ? 1.75 : 1.0;
-      f.x += f.vx * dt * speedFactor * boost;
-      f.y += f.vy * dt * speedFactor + Math.sin(now * 0.0028 + f.phase) * 14 * dt;
 
-      for (const other of state.fishes) {
-        if (other === f || other.caught) continue;
-        if (state.castAnim && (state.castAnim.phase === 'cast' || state.castAnim.phase === 'reel') && state.castAnim.fish.id === other.id) {
-          continue;
-        }
-        const dx = f.x - other.x;
-        const dy = f.y - other.y;
-        const minDx = 98;
-        const minDy = 46;
-        if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
-          f.x += (dx >= 0 ? 1 : -1) * (minDx - Math.abs(dx)) * 0.7 * dt;
-          f.y += (dy >= 0 ? 1 : -1) * (minDy - Math.abs(dy)) * 1.15 * dt;
-        }
-      }
+      // Gently pull fish back toward its cruising lane depth + natural wave oscillation
+      const targetWaveY = f.laneY + Math.sin(now * 0.0022 + f.phase) * 11;
+      f.vy += (targetWaveY - f.y) * 1.45 * dt;
+      f.vy *= Math.pow(0.25, dt); // smooth vertical damping
 
-      if (f.x < 70) {
-        f.x = 70;
+      // Keep horizontal speed in natural steady range
+      const signX = f.vx >= 0 ? 1 : -1;
+      const targetSpd = f.baseSpeed * boost;
+      const curSpd = Math.abs(f.vx);
+      const nextSpd = Math.max(30, Math.min(82, curSpd + (targetSpd - curSpd) * 1.5 * dt));
+      f.vx = signX * nextSpd;
+      f.dir = signX;
+
+      f.x += f.vx * dt * speedFactor;
+      f.y += f.vy * dt * speedFactor;
+
+      if (f.x < 72) {
+        f.x = 72;
         f.vx = Math.abs(f.vx);
         f.dir = 1;
-      } else if (f.x > POND_W - 70) {
-        f.x = POND_W - 70;
+      } else if (f.x > POND_W - 72) {
+        f.x = POND_W - 72;
         f.vx = -Math.abs(f.vx);
         f.dir = -1;
       }
@@ -632,10 +688,6 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
       } else if (f.y > POND_H - 34) {
         f.y = POND_H - 34;
         f.vy = -Math.abs(f.vy);
-      }
-
-      if (now >= f.boostUntil && Math.abs(f.vx) > 62) {
-        f.vx = f.dir * (36 + Math.random() * 18);
       }
 
       const fishEl = svg.querySelector(`[data-fish-id="${f.id}"]`);
