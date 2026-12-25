@@ -2116,7 +2116,8 @@ input[type="range"] {
   50% { opacity: 0.45; stroke-width: 5; }
 }
 
-.pond-start-overlay {
+.pond-start-overlay,
+.pond-victory-overlay {
   position: absolute;
   inset: 0;
   background: rgba(15, 23, 42, 0.16);
