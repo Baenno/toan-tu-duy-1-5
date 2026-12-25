@@ -2,6 +2,12 @@
  * Lộ trình Toán Tư Duy Lớp 1 – Lớp 5.
  * Kiến trúc mở rộng: mỗi lớp chứa danh sách chủ đề; có thể bổ sung dần các chủ đề mới.
  */
+const MULT_SUBMODULES = [2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({
+  id: `mult-${n}`,
+  label: `Nhân ${n}`,
+  icon: '🐟',
+}));
+
 export const CURRICULUM = {
   grades: [
     {
@@ -55,6 +61,14 @@ export const CURRICULUM = {
           },
         },
         {
+          id: 'multiplication-fishing',
+          title: 'Trò chơi câu cá bảng nhân',
+          status: 'ready',
+          defaultModule: 'mult-3',
+          description: 'Kéo số đúng vào ô tròn của chú cá nối với phép nhân để kéo cá lên và điền bảng nhân 2–9.',
+          subModules: MULT_SUBMODULES,
+        },
+        {
           id: 'g2-trees',
           title: 'Bài toán trồng cây & khoảng cách',
           status: 'soon',
@@ -85,6 +99,14 @@ export const CURRICULUM = {
             rectangles: 'grid-2x3',
             cubes: 'cube-2x2-missing',
           },
+        },
+        {
+          id: 'multiplication-fishing',
+          title: 'Trò chơi câu cá bảng nhân',
+          status: 'ready',
+          defaultModule: 'mult-6',
+          description: 'Ôn tập bảng nhân 2–9 qua trò chơi kéo số câu cá trực quan.',
+          subModules: MULT_SUBMODULES,
         },
         {
           id: 'g3-perimeter',

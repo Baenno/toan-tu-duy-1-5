@@ -2,6 +2,7 @@ import { CURRICULUM, getGradeConfig } from './data/curriculum.js';
 import { mountCounting2D } from './modules/counting-2d.js';
 import { mountCountingCubes3D } from './modules/counting-cubes-3d.js';
 import { mountProbability3D } from './modules/probability-3d.js';
+import { mountMultiplicationFishing } from './modules/multiplication-fishing.js';
 import { soundEngine } from './utils/audio.js';
 
 const COUNTING_SUBMODULES = [
@@ -20,6 +21,14 @@ const MODULE_TITLES = {
   cubes: 'Đếm hình lập phương 3D',
   dice: 'Tung xúc xắc 3D',
   coin: 'Tung đồng xu 3D',
+  'mult-2': 'Bảng nhân 2',
+  'mult-3': 'Bảng nhân 3',
+  'mult-4': 'Bảng nhân 4',
+  'mult-5': 'Bảng nhân 5',
+  'mult-6': 'Bảng nhân 6',
+  'mult-7': 'Bảng nhân 7',
+  'mult-8': 'Bảng nhân 8',
+  'mult-9': 'Bảng nhân 9',
 };
 
 function getSubModulesForTopic(topic) {
@@ -50,6 +59,9 @@ function readInitialStateFromUrl() {
     } else if (rawModule === 'dice' || rawModule === 'coin') {
       const probTopic = readyTopics.find((t) => t.id === 'g5-probability');
       if (probTopic) topicId = probTopic.id;
+    } else if (rawModule && rawModule.startsWith('mult-')) {
+      const multTopic = readyTopics.find((t) => t.id === 'multiplication-fishing');
+      if (multTopic) topicId = multTopic.id;
     } else if (!readyTopics.some((t) => t.id === topicId)) {
       topicId = readyTopics[0]?.id || 'counting-basic';
     }
@@ -59,7 +71,7 @@ function readInitialStateFromUrl() {
     if (rawModule && validSubs.some((m) => m.id === rawModule)) {
       module = rawModule;
     } else {
-      module = validSubs[0].id;
+      module = activeTopic.defaultModule || validSubs[0].id;
     }
   } catch {
     // Ignore malformed URL params in restricted environments
@@ -114,7 +126,7 @@ function renderTopicAndModuleTabs(gradeCfg, activeTopic) {
       .map(
         (t) => `
         <button class="topic-switch-btn ${t.id === activeTopic.id ? 'is-active' : ''}" data-topic-id="${t.id}">
-          <span>${t.id === 'g5-probability' ? '🎲' : '📐'}</span>
+          <span>${t.id === 'g5-probability' ? '🎲' : t.id === 'multiplication-fishing' ? '🎣' : '📐'}</span>
           <span>${t.title}</span>
         </button>
       `
@@ -127,7 +139,7 @@ function renderTopicAndModuleTabs(gradeCfg, activeTopic) {
         if (nextTopicId === appState.topicId) return;
         appState.topicId = nextTopicId;
         const nextTopic = readyTopics.find((t) => t.id === nextTopicId) || readyTopics[0];
-        appState.module = getSubModulesForTopic(nextTopic)[0].id;
+        appState.module = nextTopic.defaultModule || getSubModulesForTopic(nextTopic)[0].id;
         soundEngine.playPop();
         mountCurrentModule();
       });
@@ -136,7 +148,7 @@ function renderTopicAndModuleTabs(gradeCfg, activeTopic) {
 
   const subModules = getSubModulesForTopic(activeTopic);
   if (!subModules.some((m) => m.id === appState.module)) {
-    appState.module = subModules[0].id;
+    appState.module = activeTopic.defaultModule || subModules[0].id;
   }
 
   moduleTabsEl.innerHTML = subModules
@@ -189,6 +201,15 @@ function mountCurrentModule() {
       moduleType: appState.module,
       showToast,
     });
+  } else if (appState.topicId === 'multiplication-fishing') {
+    currentController = mountMultiplicationFishing(workspaceMain, {
+      moduleType: appState.module,
+      onSwitchModule: (nextMod) => {
+        appState.module = nextMod;
+        mountCurrentModule();
+      },
+      showToast,
+    });
   } else if (appState.module === 'cubes') {
     currentController = mountCountingCubes3D(workspaceMain, {
       gradeConfig: activeTopic,
@@ -213,7 +234,7 @@ gradeTabs.forEach((btn) => {
     const readyTopics = gradeCfg.topics.filter((t) => t.status === 'ready');
     if (!readyTopics.some((t) => t.id === appState.topicId)) {
       appState.topicId = readyTopics[0].id;
-      appState.module = getSubModulesForTopic(readyTopics[0])[0].id;
+      appState.module = readyTopics[0].defaultModule || getSubModulesForTopic(readyTopics[0])[0].id;
     }
     soundEngine.playPop();
     showToast(`Đã chuyển sang chương trình ${gradeCfg.label}`, 'info');
@@ -360,7 +381,7 @@ function openCurriculumModal() {
       appState.topicId = el.dataset.jumpTopic || 'counting-basic';
       const gradeCfg = getGradeConfig(appState.grade);
       const t = gradeCfg.topics.find((x) => x.id === appState.topicId);
-      appState.module = getSubModulesForTopic(t)[0].id;
+      appState.module = t?.defaultModule || getSubModulesForTopic(t)[0].id;
       modal.classList.add('hidden');
       mountCurrentModule();
     });

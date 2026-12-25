@@ -1783,3 +1783,306 @@ input[type="range"] {
     height: auto;
   }
 }
+
+/* ==================== MULTIPLICATION FISHING GAME ==================== */
+.fish-game-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+}
+
+.fish-toolbar {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 9px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+}
+
+.fish-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fish-title-badge {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.84rem;
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+
+.fish-instruction {
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.fish-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fish-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--sky-soft);
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.fish-stat-pill strong {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+}
+
+.fish-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.fish-toggle input {
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.fish-board {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 14px;
+}
+
+.mult-card {
+  background: #fef9c3;
+  border: 3px solid #eab308;
+  border-radius: 18px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-md);
+  min-height: 0;
+}
+
+.mult-ribbon {
+  position: relative;
+  background: linear-gradient(135deg, #84cc16 0%, #4d7c0f 100%);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.15rem;
+  text-align: center;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 2px solid #ffffff;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 10px;
+  letter-spacing: 0.01em;
+}
+
+.mult-leaf {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fde047;
+  border: 2px solid #ffffff;
+}
+
+.mult-sheet {
+  background: #ffffff;
+  border-radius: 12px;
+  border: 2px solid #fde047;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.mult-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #991b1b;
+  transition: all 0.2s ease;
+}
+
+.mult-row.is-solved {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.mult-row.is-flash {
+  animation: multFlash 0.7s ease;
+}
+
+@keyframes multFlash {
+  0% { transform: scale(1); background: #fde68a; }
+  50% { transform: scale(1.06); background: #bbf7d0; }
+  100% { transform: scale(1); background: #ecfdf5; }
+}
+
+.mult-ans {
+  font-family: var(--font-mono);
+  min-width: 34px;
+  text-align: center;
+  padding: 1px 6px;
+  border-radius: 7px;
+  background: #fef2f2;
+  color: #cbd5e1;
+  font-size: 0.92rem;
+}
+
+.mult-ans.is-visible {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.mult-footer-tip {
+  margin-top: 8px;
+  font-size: 0.74rem;
+  color: #713f12;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.mult-complete-box {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+  padding: 8px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.pond-stage {
+  background: #ffffff;
+  border: 2px solid #cbd5e1;
+  border-radius: 18px;
+  box-shadow: var(--shadow-md);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.pond-svg {
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  touch-action: none;
+}
+
+.hanging-token {
+  cursor: grab;
+  transition: filter 0.15s ease;
+}
+
+.hanging-token:hover {
+  filter: drop-shadow(0 4px 10px rgba(79, 70, 229, 0.3));
+}
+
+.hanging-token.is-dragging {
+  cursor: grabbing;
+  filter: drop-shadow(0 8px 16px rgba(15, 23, 42, 0.28));
+}
+
+.hanging-token.is-selected circle:last-of-type {
+  stroke: #4f46e5;
+  stroke-width: 4;
+}
+
+.fish-drop-circle {
+  transition: stroke 0.15s ease, fill 0.15s ease, stroke-width 0.15s ease;
+}
+
+.fish-drop-circle.is-drop-target {
+  fill: #dcfce7;
+  stroke: #10b981;
+  stroke-width: 4.5;
+}
+
+.fish-group {
+  cursor: pointer;
+}
+
+.fish-group.is-just-caught {
+  animation: fishPop 0.55s ease;
+}
+
+@keyframes fishPop {
+  0% { filter: drop-shadow(0 0 0 rgba(16, 185, 129, 0)); }
+  50% { filter: drop-shadow(0 0 14px rgba(16, 185, 129, 0.8)); }
+  100% { filter: drop-shadow(0 0 0 rgba(16, 185, 129, 0)); }
+}
+
+.fish-group.is-wrong-shake {
+  animation: fishShake 0.4s ease;
+}
+
+@keyframes fishShake {
+  0%, 100% { filter: drop-shadow(0 0 0 transparent); }
+  25%, 75% { filter: drop-shadow(0 0 10px rgba(244, 63, 94, 0.75)); }
+}
+
+.fish-congrats-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+  color: #ffffff;
+  padding: 9px 18px;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-lg);
+  z-index: 20;
+  pointer-events: none;
+  animation: toastIn 0.2s ease;
+}
+
+@media (max-width: 900px) {
+  .fish-board {
+    grid-template-columns: 1fr;
+  }
+  .pond-stage {
+    min-height: 400px;
+  }
+}
