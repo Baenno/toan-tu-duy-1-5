@@ -554,6 +554,24 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
       f.x += f.vx * dt * speedFactor * boost;
       f.y += f.vy * dt * speedFactor + Math.sin(now * 0.0028 + f.phase) * 14 * dt;
 
+      // Gently separate swimming fish so numbers never stack on top of each other
+      for (const other of state.fishes) {
+        if (other === f || other.caught) continue;
+        if (state.castAnim && (state.castAnim.phase === 'cast' || state.castAnim.phase === 'reel') && state.castAnim.fish.id === other.id) {
+          continue;
+        }
+        const dx = f.x - other.x;
+        const dy = f.y - other.y;
+        const minDx = 96;
+        const minDy = 46;
+        if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
+          const pushX = (dx >= 0 ? 1 : -1) * (minDx - Math.abs(dx)) * 0.65 * dt;
+          const pushY = (dy >= 0 ? 1 : -1) * (minDy - Math.abs(dy)) * 1.15 * dt;
+          f.x += pushX;
+          f.y += pushY;
+        }
+      }
+
       if (f.x < 68) {
         f.x = 68;
         f.vx = Math.abs(f.vx);
@@ -618,8 +636,8 @@ export function mountMultiplicationFishing(container, { moduleType, onSwitchModu
             anim.duration = 520;
             anim.startFishX = anim.fish.x;
             anim.startFishY = anim.fish.y;
-            anim.endFishX = anim.boat.x - 48;
-            anim.endFishY = anim.boat.y + 34;
+            anim.endFishX = anim.boat.x - 58;
+            anim.endFishY = anim.boat.y + 48;
           }
         } else if (anim.phase === 'reel') {
           const ease = 1 - Math.pow(1 - p, 3);
